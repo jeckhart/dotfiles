@@ -42,6 +42,9 @@ when someone regenerated `mise.lock`, and no PR showed which version changed.
 - A new linter version in the all-non-major PR can fail a gate on files the bump never
   touched. The fix goes in the same branch; split that linter into its own group only
   if it keeps happening.
-- `dot_config/mise/config.toml` stays on `"latest"`/`"lts"` (except Python): it is
-  deployed to each machine and locked there, so `mise upgrade` keeps it current.
+- `dot_config/mise/config.toml` stays on `"latest"`/`"lts"` (except Python). Its lock,
+  `dot_config/mise/mise.lock`, is in this repo, and Renovate's mise manager bumps the
+  locked versions of those entries, so they land in the monthly PR too.
+- Mend's app still can't regenerate `mise.lock` itself (`not in the lockfile` in CI), so
+  `renovate-autofix.yml` re-locks each bot PR.
 - `dot_config/nvim/lazy-lock.json` has no Renovate manager; update it with `:Lazy update`.

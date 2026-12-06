@@ -4,7 +4,7 @@
 # Exact pins: Renovate bumps them monthly (renovate.json, .github/workflows/renovate.yml).
 
 [tools]
-hk = "1.58.1"         # git-hook manager (jdx) — config in hk.pkl
+hk = "2.15.0"         # git-hook manager (jdx) — config in hk.pkl
 chezmoi = "2.74.1"    # the chezmoi-templates gate renders every *.tmpl via execute-template
 shellcheck = "0.11.0" # shell lint
 shfmt = "3.14.1"      # shell format
@@ -19,7 +19,7 @@ gitleaks = "8.30.1"   # secret scan — public repo
 typos = "1.52.2"      # spell-check (typos.toml)
 actionlint = "1.7.12" # GitHub Actions workflow lint
 zizmor = "1.32.0"     # GitHub Actions security lint
-pinact = "4.1.1"      # verifies Actions are pinned to full SHAs
+pinact = "5.0.2"      # verifies Actions are pinned to full SHAs
 
 [settings]
 lockfile = true

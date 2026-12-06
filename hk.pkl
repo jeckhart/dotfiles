@@ -1,6 +1,6 @@
-amends "package://github.com/jdx/hk/releases/download/v1.58.1/hk@1.58.1#/Config.pkl"
+amends "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Config.pkl"
 
-import "package://github.com/jdx/hk/releases/download/v1.58.1/hk@1.58.1#/Builtins.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Builtins.pkl"
 
 // Every gate for this dotfiles repo, native hk wherever hk already has the mechanism —
 // file selection (glob/types/match_any/exclude) is data here, not a bash `case`
@@ -43,7 +43,7 @@ local lintDir = "script/lint"
 local noTests: Mapping<String, StepTest> = new Mapping<String, StepTest> {}
 
 // Third-party-managed content this repo doesn't own the formatting/content of.
-local vendored = List(".beads/**", ".agents/**")
+local vendored = List(".beads/**", ".agents/**", "dot_config/bat/themes/**")
 // Generated-by-plugin-manager files — hand-reformatting/spell-checking them is pure
 // churn; they're rewritten wholesale by their own tool on next use.
 local generated = List("**/lazy-lock.json", "**/lazyvim.json")
@@ -53,6 +53,18 @@ local generated = List("**/lazy-lock.json", "**/lazyvim.json")
 // already dodge shebang-sniffing selectors) — except `radicle/config.json`, which DOES
 // carry a `.json` extension and needs the same treatment.
 local goTmpl = List("**/*.tmpl", ".chezmoitemplates/**")
+
+// pinact's check, shared by the step's `check` and `check_diff` (see the pinact step).
+local pinactCheck =
+  #"""
+  t=${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)}
+  if [ -n "$t" ]; then
+    GITHUB_TOKEN=$t pinact run --check --verify {{files}}
+  else
+    echo "pinact: no GitHub token; checking SHA pins without --verify" >&2
+    pinact run --fix=false --no-api {{files}}
+  fi
+  """#
 
 // The pre-commit set.
 local fastSteps: Mapping<String, Step> = new {
@@ -84,15 +96,27 @@ local fastSteps: Mapping<String, Step> = new {
     exclude = vendored
     depends = List("yamlfmt")
   }
-  // jq's inherited `fix` is `jq -S` (sorts object keys) — overridden to plain `jq .`:
-  // sorting would needlessly reorder e.g. .claude/settings.json's hook ordering on
-  // the first run for no readability gain. `.chezmoitemplates/radicle/config.json`
-  // has a `.json` extension but is Go template text, not JSON — jq can't parse it,
-  // hence goTmpl in the exclude.
+  // The builtin sorts object keys (`jq -S`) in both check and fix; both are
+  // overridden to plain `jq .`, which keeps key order (e.g. .claude/settings.json's
+  // hook ordering). `.chezmoitemplates/radicle/config.json` has a `.json` extension
+  // but is Go template text, not JSON — jq can't parse it, hence goTmpl in the exclude.
   ["jq"] = (Builtins.jq) {
     tests = noTests
     exclude = vendored + generated + goTmpl
-    fix = "jq . {{files}}"
+    check_diff =
+      #"""
+      failed=0
+      for f in {{files}}; do
+        jq . "$f" | diff -u "$f" - || failed=1
+      done
+      exit $failed
+      """#
+    fix =
+      #"""
+      for f in {{files}}; do
+        tmp=$(mktemp) && jq . "$f" > "$tmp" && mv "$tmp" "$f"
+      done
+      """#
   }
   ["stylua"] = (Builtins.stylua) { tests = noTests; exclude = vendored }
   ["pkl-format"] = (Builtins.pkl_format) { tests = noTests }
@@ -125,16 +149,8 @@ local fastSteps: Mapping<String, Step> = new {
   // pinact process and is never printed.
   ["pinact"] = (Builtins.pinact) {
     tests = noTests
-    check_diff =
-      #"""
-      t=${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)}
-      if [ -n "$t" ]; then
-        GITHUB_TOKEN=$t pinact run --check --verify {{files}}
-      else
-        echo "pinact: no GitHub token; checking SHA pins without --verify" >&2
-        pinact run --fix=false --no-api {{files}}
-      fi
-      """#
+    check = pinactCheck
+    check_diff = pinactCheck
     fix =
       #"""
       t=${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)}
