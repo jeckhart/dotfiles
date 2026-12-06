@@ -154,8 +154,10 @@ on every push/PR — required status checks on `main`, which also requires signe
 blocks force-push/history-rewrite, and requires a PR (repo-admin bypass only, logged by
 GitHub on every use). Secret scanning + push protection are on; Actions are restricted to
 SHA-pinned, explicitly-allowlisted actions with read-only default token permissions.
-[Renovate](https://docs.renovatebot.com/) keeps GitHub Actions SHAs, `mise.lock`, and the
-third-party zsh/tmux plugin pins below current. Full rationale, including where this
+[Renovate](https://docs.renovatebot.com/) runs monthly and proposes
+every pending update at once: GitHub Actions SHAs, the dev tools in `mise.toml`/`mise.lock`,
+hk, and the third-party zsh/tmux plugin pins below
+([docs/adr/0009](docs/adr/0009-monthly-renovate.md)). Full rationale, including where this
 intentionally stops short (an unpinned `chezmoi init --apply`, one unpinnable tmux
 plugin, a beads Dolt DB scan that's deferred rather than half-built):
 [docs/adr/0002](docs/adr/0002-ci-and-github-hardening.md).
