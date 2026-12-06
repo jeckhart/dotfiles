@@ -1,24 +1,25 @@
 # Project-scoped dev toolchain for hacking on these dotfiles (NOT deployed — see
 # .chezmoiignore). Active only inside this repo. `mise install` installs hk + every
 # linter hk.pkl drives, then wires the git hook via [hooks] postinstall below.
+# Exact pins: Renovate bumps them monthly (renovate.json, .github/workflows/renovate.yml).
 
 [tools]
-hk = "latest"         # git-hook manager (jdx) — config in hk.pkl
-chezmoi = "latest"    # the chezmoi-templates gate renders every *.tmpl via execute-template
-shellcheck = "latest" # shell lint
-shfmt = "latest"      # shell format
-taplo = "latest"      # TOML lint/format
-stylua = "latest"     # Lua format (nvim configs)
-pkl = "latest"        # parse/format hk.pkl
-rumdl = "latest"      # markdown lint/format (.rumdl.toml)
-yamlfmt = "latest"    # YAML format
-yamllint = "latest"   # YAML lint (.yamllint)
-jq = "latest"         # JSON format
-gitleaks = "latest"   # secret scan — public repo
-typos = "latest"      # spell-check (typos.toml)
-actionlint = "latest" # GitHub Actions workflow lint
-zizmor = "latest"     # GitHub Actions security lint
-pinact = "latest"     # verifies Actions are pinned to full SHAs
+hk = "1.54.0"         # git-hook manager (jdx) — config in hk.pkl
+chezmoi = "2.71.1"    # the chezmoi-templates gate renders every *.tmpl via execute-template
+shellcheck = "0.11.0" # shell lint
+shfmt = "3.13.1"      # shell format
+taplo = "0.10.0"      # TOML lint/format
+stylua = "2.5.2"      # Lua format (nvim configs)
+pkl = "0.32.0"        # parse/format hk.pkl
+rumdl = "0.2.47"      # markdown lint/format (.rumdl.toml)
+yamlfmt = "0.21.0"    # YAML format
+yamllint = "1.38.0"   # YAML lint (.yamllint)
+jq = "1.8.2"          # JSON format
+gitleaks = "8.30.1"   # secret scan — public repo
+typos = "1.48.0"      # spell-check (typos.toml)
+actionlint = "1.7.12" # GitHub Actions workflow lint
+zizmor = "1.28.0"     # GitHub Actions security lint
+pinact = "4.1.0"      # verifies Actions are pinned to full SHAs
 
 [settings]
 lockfile = true
