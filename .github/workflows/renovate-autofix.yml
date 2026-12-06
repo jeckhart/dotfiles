@@ -20,7 +20,7 @@ jobs:
     # and a human PR has no reason to run this.
     if: >-
       github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.fork == false
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       # Only this job escalates past the workflow-level contents: read, to push the
