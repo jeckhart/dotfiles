@@ -1,15 +1,31 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Monthly, upgrade-everything run by Mend's hosted app (ADR-0009).",
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigestsToSemver",
     ":semanticCommits"
   ],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 0,
+  "branchConcurrentLimit": 0,
+  "minimumReleaseAge": "14 days",
+  "automerge": false,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "* * 1 * *"
+    ]
+  },
   "customManagers": [
     {
       "customType": "regex",
+      "description": "Sheldon plugin revs.",
       "managerFilePatterns": [
-        "^dot_config/sheldon/plugins\\.toml$"
+        "/^dot_config/sheldon/plugins\\.toml$/"
       ],
       "matchStrings": [
         "github = \"(?<depName>[^\"]+)\"\\s*\\n(?:[^\\n]*\\n)*?rev = \"(?<currentDigest>[a-f0-9]{40})\""
@@ -20,8 +36,9 @@
     },
     {
       "customType": "regex",
+      "description": "Tagged TPM plugins.",
       "managerFilePatterns": [
-        "^dot_config/tmux/tmux\\.conf$"
+        "/^dot_config/tmux/tmux\\.conf$/"
       ],
       "matchStrings": [
         "@plugin '(?<depName>[^#']+)#(?<currentValue>[^']+)'"
@@ -30,13 +47,61 @@
     },
     {
       "customType": "regex",
+      "description": "Tag tarballs chezmoi fetches as externals.",
       "managerFilePatterns": [
-        "^\\.chezmoiexternal\\.toml$"
+        "/^\\.chezmoiexternal\\.toml$/"
       ],
       "matchStrings": [
         "url = \"https://github.com/(?<depName>[^/]+/[^/]+)/archive/refs/tags/(?<currentValue>[^\"]+)\\.tar\\.gz\""
       ],
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "The hk package URLs in hk.pkl, which must match mise.toml's hk.",
+      "managerFilePatterns": [
+        "/^hk\\.pkl$/"
+      ],
+      "matchStringsStrategy": "any",
+      "matchStrings": [
+        "releases/download/v(?<currentValue>\\d+\\.\\d+\\.\\d+)/",
+        "/hk@(?<currentValue>\\d+\\.\\d+\\.\\d+)#"
+      ],
+      "depNameTemplate": "jdx/hk",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
     }
+  ],
+  "packageRules": [
+    {
+      "description": "Every non-major update lands in one PR a month.",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "all non-major"
+    },
+    {
+      "description": "git-refs has no release timestamps, so the release-age gate would hold sheldon revs forever.",
+      "matchDatasources": [
+        "git-refs"
+      ],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "mise.toml's hk and the hk.pkl package URLs move together, in their own PR (hk-pin-drift gate).",
+      "matchDepNames": [
+        "hk",
+        "jdx/hk"
+      ],
+      "groupName": "hk"
+    }
+  ],
+  "timezone": "America/New_York",
+  "schedule": [
+    "* * 1 * *"
   ]
 }

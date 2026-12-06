@@ -325,10 +325,8 @@ local fastSteps: Mapping<String, Step> = new {
 // step to scope here — the near-term cost of a `git push` stays proportional to the
 // three checks below.
 local heavySteps: Mapping<String, Step> = new {
-  // hk.pkl's `amends` version must track the installed binary (mise.toml pins
-  // `hk = "latest"`, so this drifts on every upstream release unless checked — it's
-  // exactly what let this repo's config sit two minor versions stale before this
-  // restructuring). POSIX `sed`, not `grep -oP` — `-P` is GNU-only and silently
+  // hk.pkl's `amends` version must track the installed binary (Renovate's hk group
+  // bumps both together; this catches a hand edit to one side). POSIX `sed`, not `grep -oP` — `-P` is GNU-only and silently
   // no-ops on macOS's BSD grep, which would make this gate a permanent, undetected
   // pass on this repo's primary dev platform. No `tests {}`: exercising this for
   // real would mean faking `hk --version` output, which isn't worth a fixture.
