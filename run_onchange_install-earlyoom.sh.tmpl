@@ -1,0 +1,30 @@
+#!/bin/sh
+# Install and configure earlyoom (Linux only). It kills the largest process once
+# available RAM drops below 5%, before the kernel starts thrashing page cache to disk —
+# on WSL2 that thrash hangs the whole VM without the kernel OOM killer ever firing.
+# `-s 100,100` makes swap state irrelevant: WSL2 swap lives on a VHD and thrashes too.
+# Build tools are preferred victims; the shell, session and agent processes are spared.
+# Process names are matched against comm (15 chars max). Re-runs when this file
+# changes. Needs sudo; chezmoi apply may prompt for a password.
+{{ if eq .chezmoi.os "linux" -}}
+set -eu
+command -v apt-get >/dev/null 2>&1 || exit 0
+
+if ! dpkg -s earlyoom >/dev/null 2>&1; then
+	echo "Installing earlyoom from apt..."
+	sudo apt-get install -y earlyoom
+fi
+
+# systemd splits $EARLYOOM_ARGS on whitespace and does not process quotes, so the
+# regexes must contain no spaces or quote characters.
+sudo tee /etc/default/earlyoom >/dev/null <<'EOF'
+EARLYOOM_ARGS="-m 5 -s 100,100 -r 3600 --prefer ^(qemu-system-x86|java|rustc|cc1|cc1plus|ld|ld.lld|mold)$ --avoid ^(init|systemd|systemd-.*|dbus-daemon|sshd|tailscaled|zsh|tmux.*|herdr.*|dolt|claude)$"
+EOF
+
+if [ -d /run/systemd/system ]; then
+	sudo systemctl enable earlyoom >/dev/null 2>&1
+	sudo systemctl restart earlyoom
+fi
+{{ else -}}
+exit 0 # darwin: no earlyoom
+{{ end -}}
