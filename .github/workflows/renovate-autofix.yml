@@ -37,7 +37,7 @@ jobs:
       # hk's zsh-syntax step shells out to `zsh -n`; not preinstalled here, not
       # mise-managed. No OS guard needed -- this job only runs on ubuntu-24.04.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           # Skip `mise install` here -- a lockfile Renovate just edited may have no
           # valid URL/checksum for this platform yet, and `--locked` would hard-fail
