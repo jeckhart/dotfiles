@@ -23,7 +23,7 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Sheldon plugin revs.",
+      "description": "Sheldon plugin revs, tracked against each repository's default-branch HEAD.",
       "managerFilePatterns": [
         "/^dot_config/sheldon/plugins\\.toml$/"
       ],
@@ -31,8 +31,7 @@
         "github = \"(?<depName>[^\"]+)\"\\s*\\n(?:[^\\n]*\\n)*?rev = \"(?<currentDigest>[a-f0-9]{40})\""
       ],
       "datasourceTemplate": "git-refs",
-      "depNameTemplate": "https://github.com/{{depName}}",
-      "currentValueTemplate": "{{{currentDigest}}}"
+      "depNameTemplate": "https://github.com/{{depName}}"
     },
     {
       "customType": "regex",
