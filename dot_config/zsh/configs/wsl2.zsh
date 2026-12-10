@@ -30,7 +30,19 @@ if [ -e /proc ] && $(grep -oE 'WSL2' /proc/version >/dev/null 2>&1 ) ; then
     autoload -Uz add-zsh-hook && add-zsh-hook precmd agent-link-heal
   fi
 
-  # No native op on this box; the Windows CLI (on $PATH via interop) talks
-  # straight to the Windows 1Password app, and chezmoi itself uses op.exe.
+  # Run a command with the Windows PATH that wsl-path.zsh strips, for a Windows
+  # tool winbin doesn't link: `winpath foo.exe args`. Unset in shells that never
+  # had a Windows PATH (herdr panes, Tailscale SSH).
+  winpath() {
+    if [[ -z $WSL_WINDOWS_PATH ]]; then
+      print -u2 "winpath: WSL_WINDOWS_PATH is unset in this shell (no Windows PATH to add)"
+      return 1
+    fi
+    PATH="$PATH:$WSL_WINDOWS_PATH" "$@"
+  }
+
+  # No native op on this box; the Windows CLI (op.exe, linked into winbin by
+  # winbin-refresh) talks straight to the Windows 1Password app, and chezmoi
+  # itself uses op.exe.
   alias op='op.exe'
 fi

@@ -2,7 +2,8 @@
 # (Re)load the ssh-agent-bridge unit when its inputs change. The hashes/values
 # below embed the unit source and the resolved npiperelay path into this
 # script's content, so chezmoi re-runs it when either changes (e.g. npiperelay
-# moves after a winget upgrade).
+# moves after a winget upgrade — the path is the real Windows-side one, never the
+# winbin symlink).
 {{ if .isWSL2 -}}
 # unit hash: {{ include "dot_config/systemd/user/ssh-agent-bridge.service.tmpl" | sha256sum }}
 # npiperelay: {{ includeTemplate "ssh-agent-bridge/npiperelay-path" . | trim }}

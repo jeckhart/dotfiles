@@ -1,0 +1,10 @@
+{{ if .isWSL2 -}}
+#!/bin/sh
+# WSL2: rebuild the winbin shim dir that stands in for the Windows PATH stripped by
+# ~/.config/zsh/wsl-path.zsh. Re-runs when the generator (and its command list)
+# changes; after installing a Windows tool, run `winbin-refresh` by hand.
+#
+# generator hash: {{ include "dot_bin/executable_winbin-refresh" | sha256sum }}
+set -eu
+exec "$HOME/.bin/winbin-refresh"
+{{ end -}}

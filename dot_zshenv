@@ -20,6 +20,11 @@ export ZDOTDIR="$XDG_CONFIG_HOME/zsh"
 # auth stalls — set for every zsh (incl. non-interactive hooks/subprocesses).
 export GIT_TERMINAL_PROMPT=0
 
+# WSL2: drop the interop-appended Windows PATH (deployed on WSL2 only).
+if [[ -r $ZDOTDIR/wsl-path.zsh ]]; then
+  . "$ZDOTDIR/wsl-path.zsh"
+fi
+
 # WSL2: route SSH_AUTH_SOCK through the ~/.ssh/agent.sock link (deployed on WSL2 only).
 if [[ -r $ZDOTDIR/agent-link.zsh ]]; then
   . "$ZDOTDIR/agent-link.zsh"
