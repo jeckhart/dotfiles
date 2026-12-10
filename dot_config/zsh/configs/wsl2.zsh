@@ -30,6 +30,10 @@ if [ -e /proc ] && $(grep -oE 'WSL2' /proc/version >/dev/null 2>&1 ) ; then
     autoload -Uz add-zsh-hook && add-zsh-hook precmd agent-link-heal
   fi
 
+  # Run a command with the Windows PATH that wsl-path.zsh strips, for a Windows
+  # tool winbin doesn't link: `winpath foo.exe args`.
+  winpath() { PATH="$PATH:$WSL_WINDOWS_PATH" "$@"; }
+
   # No native op on this box; the Windows CLI (on $PATH via interop) talks
   # straight to the Windows 1Password app, and chezmoi itself uses op.exe.
   alias op='op.exe'

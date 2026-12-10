@@ -52,6 +52,13 @@ startup there. The zsh binary itself is system zsh on macOS and apt zsh on WSL2
 (`run_once_install-zsh-apt.sh.tmpl` installs it, sets the login shell, and generates the
 `en_US.UTF-8` locale — not Homebrew).
 
+On WSL2, `.zshenv` → `zsh/wsl-path.zsh` strips the interop-appended `/mnt/<drive>/`
+PATH entries (each costs a 9P stat per command-not-found lookup — seconds of startup)
+and appends `~/.local/share/wsl/winbin`: symlinks to an allowlist of Windows commands
+(`op.exe`, `explorer.exe`, Rancher's docker/nerdctl, `code`, …) built at apply time by
+`~/.bin/winbin-refresh`. Add a Windows command to that script's list; for a one-off, use
+`winpath foo.exe` (full Windows PATH, kept in `$WSL_WINDOWS_PATH`).
+
 1. `~/.config/zsh/.zprofile` — Homebrew init (Intel/Apple Silicon/Linuxbrew, see
    Homebrew Dependencies below); 1Password SSH agent socket
 2. `~/.config/zsh/.zshrc` — loader; sources `configs/pre/*.zsh`, then `configs/*.zsh`, then `configs/post/*.zsh`
