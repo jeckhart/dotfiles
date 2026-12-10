@@ -11,7 +11,8 @@
   # Not built yet (first apply): keep the full PATH so op.exe etc. still resolve.
   [[ -d $winbin ]] || return 0
   local -a win=(${(M)path:#/mnt/[a-z]/*})
-  (( $#win )) && export WSL_WINDOWS_PATH=${(j.:.)win}
+  # Set once: a nested shell's PATH may hold only a subset of the Windows dirs.
+  [[ -z $WSL_WINDOWS_PATH ]] && (( $#win )) && export WSL_WINDOWS_PATH=${(j.:.)win}
   path=(${${path:#/mnt/[a-z]/*}:#$winbin} $winbin)
   # `mise activate` rebuilds PATH from __MISE_ORIG_PATH, which a shell inherits from
   # its parent (a tmux server, an IDE terminal) — strip it too, or mise restores the

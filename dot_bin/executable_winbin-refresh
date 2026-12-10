@@ -4,7 +4,7 @@
 # ~/.config/zsh/wsl-path.zsh strips (each of its /mnt/c dirs costs a 9P stat on
 # every command-not-found lookup). Run at `chezmoi apply` by
 # run_onchange_after_wsl-winbin.sh.tmpl; re-run by hand after installing or moving
-# a Windows tool. Owns its output dir outright (rebuilt each run).
+# a Windows tool. Exits non-zero when no Windows PATH is found, so chezmoi retries.
 #
 # A one-off Windows command not listed here: `winpath foo.exe args` (wsl2.zsh).
 set -eu
@@ -34,15 +34,36 @@ dirs="
 /Rancher Desktop/resources/resources/linux/bin
 "
 
-# The Windows dirs: wsl-path.zsh's saved copy, else (a non-zsh caller, or the
-# filter not active yet) whatever /mnt/<drive>/ entries are still on PATH.
-win_path="${WSL_WINDOWS_PATH:-}"
+# The Windows PATH, colon-separated /mnt paths. Preferred: Windows' own Machine +
+# User PATH, read live from the registry — independent of this shell's environment
+# (herdr panes and Tailscale SSH sessions have no Windows PATH at all) and current
+# for tools installed since WSL started. Fallbacks: wsl-path.zsh's saved copy, then
+# any /mnt/<drive>/ entries still on PATH.
+powershell=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+win_path=""
+if [ -x "$powershell" ]; then
+	# cd to a Windows-visible dir so powershell.exe doesn't warn about a UNC cwd.
+	reg_path=$(cd /mnt/c && "$powershell" -NoProfile -NonInteractive -Command \
+		"[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')" \
+		2>/dev/null | tr -d '\r') || reg_path=""
+	old_ifs=$IFS
+	IFS=';'
+	set -f
+	for p in $reg_path; do
+		[ -n "$p" ] || continue
+		u=$(wslpath -u "$p" 2>/dev/null) || continue
+		win_path="${win_path:+$win_path:}$u"
+	done
+	set +f
+	IFS=$old_ifs
+fi
+[ -n "$win_path" ] || win_path="${WSL_WINDOWS_PATH:-}"
 if [ -z "$win_path" ]; then
 	win_path=$(printf '%s\n' "$PATH" | tr ':' '\n' | grep -E '^/mnt/[a-z]/' | paste -sd: -) || true
 fi
 if [ -z "$win_path" ]; then
-	echo "winbin-refresh: no Windows PATH found (WSL_WINDOWS_PATH unset, no /mnt/<drive>/ entries on PATH) — leaving $out as is" >&2
-	exit 0
+	echo "winbin-refresh: no Windows PATH found (registry query failed, WSL_WINDOWS_PATH unset, no /mnt/<drive>/ entries on PATH) — leaving $out as is" >&2
+	exit 1
 fi
 
 tmp="$out.new.$$"
@@ -51,8 +72,9 @@ mkdir -p "$tmp"
 trap 'rm -rf "$tmp"' EXIT
 
 linked=""
-missing=""
 
+# Word splitting below is on IFS only; no pathname expansion of Windows dir names.
+set -f
 old_ifs=$IFS
 for cmd in $commands; do
 	found=""
@@ -68,8 +90,6 @@ for cmd in $commands; do
 	if [ -n "$found" ]; then
 		ln -s "$found" "$tmp/$cmd"
 		linked="$linked $cmd"
-	else
-		missing="$missing $cmd"
 	fi
 done
 
@@ -81,6 +101,7 @@ for suffix in $dirs; do
 		d=${d%/}
 		case "$d" in
 		*"$suffix")
+			set +f
 			for f in "$d"/*; do
 				[ -f "$f" ] || continue
 				name=${f##*/}
@@ -89,6 +110,7 @@ for suffix in $dirs; do
 					linked="$linked $name"
 				}
 			done
+			set -f
 			;;
 		esac
 	done
@@ -96,6 +118,26 @@ for suffix in $dirs; do
 '
 done
 IFS=$old_ifs
+set +f
+
+# Never drop a link whose target still exists: a thin or partial PATH must not take
+# out op.exe or npiperelay.exe (the ssh-agent bridge runs it).
+kept=""
+if [ -d "$out" ]; then
+	for l in "$out"/*; do
+		[ -L "$l" ] && [ -e "$l" ] || continue
+		name=${l##*/}
+		[ -e "$tmp/$name" ] || [ -L "$tmp/$name" ] || {
+			cp -P "$l" "$tmp/$name"
+			kept="$kept $name"
+		}
+	done
+fi
+
+missing=""
+for cmd in $commands; do
+	[ -e "$tmp/$cmd" ] || [ -L "$tmp/$cmd" ] || missing="$missing $cmd"
+done
 
 # Swap in the new dir; a shell starting in the gap sees no winbin and keeps its
 # full PATH (wsl-path.zsh's fallback).
@@ -106,4 +148,5 @@ rm -rf "$out.old"
 trap - EXIT
 
 echo "winbin-refresh: linked${linked:- nothing}"
+[ -z "$kept" ] || echo "winbin-refresh: not found on the Windows PATH, kept existing link (target still present):$kept"
 [ -z "$missing" ] || echo "winbin-refresh: not found on the Windows PATH (skipped):$missing"
