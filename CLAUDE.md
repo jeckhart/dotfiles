@@ -174,9 +174,9 @@ radicle target and stops the node supervisor; flip it back to `true` to re-enabl
 
 ### Embedded Rust / ESP32 Development
 
-`dot_config/zsh/configs/export-esp.zsh` and `dot_bin/executable_rustrover-esp.sh`
-configure the ESP-IDF toolchain. `dot_bin/executable_monitor-serial.sh` connects to USB
-serial devices (auto-reconnects) for ESP32 debugging.
+`dot_bin/executable_monitor-serial.sh` connects to USB serial devices (auto-reconnects)
+for ESP32 debugging, and `espflash` (Brewfile) flashes boards. The ESP Rust toolchain
+itself (espup, `esp` rustup channel) is not managed here — install it per project.
 
 ### Homebrew Dependencies
 

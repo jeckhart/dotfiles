@@ -37,6 +37,11 @@
 # rtk is not wired into Claude Code hooks; nothing imports its instructions.
 .claude/RTK.md
 
+# ESP toolchain env wiring: the esp-nightly rustup toolchain and RustRover are not
+# installed by anything in this repo.
+.config/zsh/configs/export-esp.zsh
+.bin/rustrover-esp.sh
+
 # WSL2's per-connection agent-link hook moved to ~/.config/zsh/agent-link.zsh (via
 # .zshenv): Tailscale SSH never runs ~/.ssh/rc, and under OpenSSH it duplicated
 # .zshenv while disabling sshd's built-in xauth handling.

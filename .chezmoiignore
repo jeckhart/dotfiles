@@ -46,10 +46,8 @@ Library/LaunchAgents/dev.radicle.node.plist
 .bin/radicle-node-wrapper
 {{- end }}
 
-# ESP32/RustRover embedded dev tooling: macOS-only (RustRover.app, /dev/tty.usb*
-# device naming).
+# Serial monitor: macOS-only (/dev/tty.usb* device naming).
 {{ if ne .chezmoi.os "darwin" -}}
-.bin/rustrover-esp.sh
 .bin/monitor-serial.sh
 {{- end }}
 

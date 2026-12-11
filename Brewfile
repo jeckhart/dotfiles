@@ -105,7 +105,7 @@ brew 'poetry'                     # Python packaging — legacy projects; migrat
 # Go
 brew 'go'                         # Go toolchain
 
-# Rust — the toolchain itself comes from rustup (stable + esp-nightly).
+# Rust — the toolchain itself comes from rustup.
 # brew's rustup provides the rustup binary; toolchains still live in ~/.rustup.
 brew 'rustup'
 brew 'cargo-deny'
@@ -113,7 +113,7 @@ brew 'cargo-generate'
 brew 'cargo-make'
 brew 'cargo-nextest'
 
-# Embedded / ESP32 (toolchain env: configs/export-esp.zsh; serial: dot_bin/monitor-serial.sh)
+# Embedded / ESP32 (serial: dot_bin/monitor-serial.sh; the ESP Rust toolchain is per-project)
 brew 'espflash'                   # Flash + monitor ESP32 boards over serial
 brew 'tio'                        # Serial device terminal — dot_bin/monitor-serial.sh's only dependency
 
