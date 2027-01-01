@@ -25,7 +25,7 @@ rev = "53a26e287fbbe2dcebb3aa1801546c6de32416fa"
 #    entry's fpath line would otherwise run after compinit (too late).
 [plugins.zsh-completions]
 github = "zsh-users/zsh-completions"
-rev = "6ea4709fbc64f813ffa013fdd062fa0f0d9a0dab"
+rev = "642da3a1c6b7b34e1b1d8a04cc485e7c0f7ef100"
 apply = ["fpath"]
 
 # 3. vi keybindings (richer than oh-my-zsh's vi-mode). Owns its own keybinding init;
@@ -33,13 +33,13 @@ apply = ["fpath"]
 #    configs/keybindings.zsh) so this plugin's init can't clobber them.
 [plugins.zsh-vi-mode]
 github = "jeffreytse/zsh-vi-mode"
-rev = "91cafe4a09b6670cb8e761aa413e5f7b9e00816f"
+rev = "6c5bb4312ee17a7222a6a9cef1d7c0e5b8ad58ea"
 
 # 4. fzf-powered tab completion. MUST be after compinit and before
 #    zsh-syntax-highlighting; MUST NOT be deferred.
 [plugins.fzf-tab]
 github = "Aloxaf/fzf-tab"
-rev = "24105b15714bfec37989ed5c5b6e60f572253019"
+rev = "291ed60301aa26b20159aca0c37d2c0df0c56cc7"
 
 # 5. Autosuggestions — deferred (appears a beat after the first prompt).
 [plugins.zsh-autosuggestions]
@@ -57,4 +57,4 @@ use = ["themes/catppuccin_macchiato-zsh-syntax-highlighting.zsh"]
 # 7. Syntax highlighting — MUST be last of everything.
 [plugins.zsh-syntax-highlighting]
 github = "zsh-users/zsh-syntax-highlighting"
-rev = "1d85c692615a25fe2293bdd44b34c217d5d2bf04"
+rev = "85d8df2429db0a1eba933f2d4d1f06ed4782f2ae"
