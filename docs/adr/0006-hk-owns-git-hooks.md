@@ -1,6 +1,6 @@
 # ADR 0006: hk is the sole owner of `.git/hooks`; `.beads/hooks/*` stays inert
 
-Status: Accepted
+Status: Superseded by [ADR-0010](0010-hk-hooks-via-git-config.md)
 
 ## Context
 

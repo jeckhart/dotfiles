@@ -10,10 +10,11 @@ was chosen, what alternatives lost, what would have to change to revisit it.
 | [0003](0003-claude-code-settings-merge.md) | Merge `~/.claude/settings.json` via `modify_`, never overwrite it | Accepted |
 | [0004](0004-shell-completion-strategy.md) | Generate shell completions at apply time, never at shell startup | Accepted |
 | [0005](0005-agent-git-guardrails.md) | Block blind git staging via agent hooks, not a git hook | Accepted |
-| [0006](0006-hk-owns-git-hooks.md) | hk is the sole owner of `.git/hooks`; `.beads/hooks/*` stays inert | Accepted |
+| [0006](0006-hk-owns-git-hooks.md) | hk is the sole owner of `.git/hooks`; `.beads/hooks/*` stays inert | Superseded by 0010 |
 | [0007](0007-machine-identifiers-threat-model.md) | `machine-identifiers` — what a public dotfiles repo can leak, and what it can't catch | Accepted |
 | [0008](0008-hook-rewrites-and-worktree-isolation.md) | A passthrough shim keeps rtk/caveman's rewrite hooks from wrapping git | Accepted |
 | [0009](0009-monthly-renovate.md) | Renovate runs monthly and proposes every update at once | Accepted |
+| [0010](0010-hk-hooks-via-git-config.md) | hk registers through git config; other tools' hooks may coexist | Accepted |
 
 ## Format
 

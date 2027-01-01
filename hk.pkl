@@ -229,6 +229,13 @@ local fastSteps: Mapping<String, Step> = new {
     check = "\(lintDir)/agent-git-guard-test.sh"
   }
 
+  // hook-wiring.sh itself inspects the local checkout's installed hooks, so it runs from
+  // `mise run doctor`; this step tests its logic against throwaway repos.
+  ["hook-wiring"] {
+    glob = List("\(lintDir)/hook-wiring.sh", "\(lintDir)/hook-wiring-test.sh")
+    check = "\(lintDir)/hook-wiring-test.sh"
+  }
+
   // Every alias in dot_config/git/config that expands to a command one of
   // agent-git-guard's tiers blocks must also appear in the guard's own AGG_ALIAS map
   // (dot_bin/executable_agent-git-guard.zsh), or that alias is a silent bypass — `git pf`
