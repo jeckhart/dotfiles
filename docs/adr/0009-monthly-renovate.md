@@ -1,6 +1,6 @@
 # ADR 0009: Renovate runs monthly and proposes every update at once
 
-Status: Accepted
+Status: Accepted (decision 6 replaced by [ADR-0011](0011-renovate-agent-merges.md))
 
 ## Context
 
