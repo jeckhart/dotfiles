@@ -33,13 +33,13 @@ apply = ["fpath"]
 #    configs/keybindings.zsh) so this plugin's init can't clobber them.
 [plugins.zsh-vi-mode]
 github = "jeffreytse/zsh-vi-mode"
-rev = "91cafe4a09b6670cb8e761aa413e5f7b9e00816f"
+rev = "6c5bb4312ee17a7222a6a9cef1d7c0e5b8ad58ea"
 
 # 4. fzf-powered tab completion. MUST be after compinit and before
 #    zsh-syntax-highlighting; MUST NOT be deferred.
 [plugins.fzf-tab]
 github = "Aloxaf/fzf-tab"
-rev = "24105b15714bfec37989ed5c5b6e60f572253019"
+rev = "291ed60301aa26b20159aca0c37d2c0df0c56cc7"
 
 # 5. Autosuggestions — deferred (appears a beat after the first prompt).
 [plugins.zsh-autosuggestions]
