@@ -13,17 +13,28 @@ approve its own PR, and a broken branch still needs repair.
 
 ## Decision
 
-1. **An agent started by an Orca automation handles Renovate PRs**, majors included, by
-   following [docs/renovate-agent.md](../renovate-agent.md). Renovate itself still
-   automerges nothing.
+1. **An agent started by an Orca automation handles Renovate PRs** by following
+   [docs/renovate-agent.md](../renovate-agent.md). Renovate itself still automerges
+   nothing.
 2. **It merges with the owner's `gh` login and the admin bypass.** `--admin` skips every
    rule on `main`, not only the review, so `script/renovate/pr-gate.sh` checks the rest
    itself: the PR is Renovate's own and not from a fork, the required checks passed on the
    exact commit reviewed, the branch is up to date, and the 14-day release age is met.
-3. **Some changes are never the agent's to merge:** the gate, the runbook,
-   `renovate.json`, agent instructions and settings, and any workflow change other than a
-   pinned action version.
-4. **It runs daily behind a precheck** rather than once on the 1st. A laptop that was
+3. **It merges only version changes.** `version-only.jq` allows a short list of files and,
+   in each, one kind of line, where nothing but the version or digest may differ.
+   Lockfile entries must keep their tool, backend, upstream repository and provenance
+   check. Every version must be one Renovate itself proposed, so a later commit can't
+   bring in one that skipped the release age. A list of forbidden files was tried first
+   and let through anything nobody had thought to forbid.
+4. **Everything else is the owner's to merge**: zsh plugin revisions, which have no release
+   age and run in every shell, and any update that needs other changes to the repo. Majors
+   merge if they need none. Sheldon revisions get their own Renovate PR so they don't hold
+   up the rest.
+5. **Nothing from a PR branch runs on the owner's machine.** Mise runs commands from a
+   config it was never asked to trust, and commit hooks run the branch's linters, so the
+   agent edits copies of files and commits through the GitHub API. CI runs the branch.
+   `mise lock` is allowed on a config already shown to differ from `main` only in versions.
+6. **It runs daily behind a precheck** rather than once on the 1st. A laptop that was
    asleep catches up, and a PR that is still too new is picked up when it is old enough.
    With nothing to do, no agent starts.
 
@@ -32,12 +43,17 @@ token able to bypass `main`'s ruleset stored in a public repo's secrets.
 
 ## Consequences
 
-- The repo is public, so release notes and comments are untrusted input to an agent that
-  can merge. The gate limits what a misled agent can do through the intended route, but
-  it is not a sandbox: the agent runs with the owner's credentials and could call `gh`
-  directly. The runbook forbids that, and GitHub logs every bypass.
+- The gate is not a sandbox. The agent runs with the owner's credentials and could call
+  `gh` directly or run a branch's code; only the runbook forbids it. GitHub logs every
+  bypass.
+- The repo is public, so release notes and comments are untrusted input to that agent. The
+  most a misled agent can merge through the gate is a version Renovate proposed.
 - A compromised release that stays unnoticed for 14 days can be merged without the owner
-  seeing it. It reaches a machine only when the owner runs `chezmoi apply` or
-  `mise install`, and sheldon revs have no age gate at all, so the agent reads those diffs.
+  seeing it, and it then runs in CI, in the repo's git hooks and wherever mise installs it.
+- `renovate-autofix.yml` runs newly released tools before they reach the release age, in a
+  job that can push to any branch but `main`. The gate doesn't trust those commits, but the
+  workflow should be split so the job that runs tools can't push.
+- A lockfile's `url_api` names a release asset by number, so the gate checks its repository
+  but not its version.
 - The automation is Orca state on one machine. The runbook says how to find, pause and
   rerun it.

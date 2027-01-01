@@ -242,7 +242,7 @@ local fastSteps: Mapping<String, Step> = new {
   // pr-gate.sh merges Renovate PRs with the admin bypass (docs/adr/0011), so its refusals
   // are tested against a fake `gh`.
   ["renovate-pr-gate"] {
-    glob = List("script/renovate/pr-gate.sh", "\(lintDir)/renovate-pr-gate-test.sh")
+    glob = List("script/renovate/*", "\(lintDir)/renovate-pr-gate-test.sh")
     check = "\(lintDir)/renovate-pr-gate-test.sh"
   }
 

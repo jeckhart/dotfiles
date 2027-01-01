@@ -14,6 +14,9 @@
   "branchConcurrentLimit": 0,
   "minimumReleaseAge": "14 days",
   "automerge": false,
+  "gitIgnoredAuthors": [
+    "41898282+github-actions[bot]@users.noreply.github.com"
+  ],
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
@@ -84,10 +87,11 @@
       "groupName": "all non-major"
     },
     {
-      "description": "git-refs has no release timestamps, so the release-age gate would hold sheldon revs forever.",
+      "description": "Sheldon revs get their own PR, which only the owner merges (ADR-0011). git-refs has no release timestamps, so the release-age gate would hold them forever.",
       "matchDatasources": [
         "git-refs"
       ],
+      "groupName": "zsh plugins",
       "minimumReleaseAge": null
     },
     {
