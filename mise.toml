@@ -56,5 +56,5 @@ description = "Run every native step's inline tests {} (hk.pkl) via hk test"
 run = "hk test"
 
 [tasks.doctor]
-description = "Read-only health check: chezmoi doctor + hk/beads hook-wiring collision guard"
+description = "Read-only health check: chezmoi doctor + check that git runs hk on commit and push"
 run = ["chezmoi doctor", "script/lint/hook-wiring.sh"]
