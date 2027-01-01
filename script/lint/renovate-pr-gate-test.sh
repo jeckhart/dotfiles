@@ -50,13 +50,17 @@ list() {
 case $1 in
 "$r/pulls?state=open&base=main&per_page=100") list list ;;
 "$r/pulls/7") cat "$FIXTURE/pr.json" ;;
-"$r/pulls/7/files?per_page=100") list files ;;
-"$r/pulls/7/commits?per_page=100") list commits ;;
 "$r/issues/7/comments?per_page=100") list comments ;;
 "$r/commits/$HEAD_SHA/statuses?per_page=100") list status-head ;;
 "$r/commits/$BOT_SHA/statuses?per_page=100") list status-bot ;;
 "$r/commits/$HEAD_SHA/check-runs?per_page=100") list runs ;;
-"$r/compare/main...$HEAD_SHA") cat "$FIXTURE/compare.json" ;;
+"$r/compare/main...$HEAD_SHA")
+	jq -s '{total_commits: (.[2] | length), files: .[1], commits: .[2]} + .[0]' \
+		"$FIXTURE/compare.json" "$FIXTURE/files.json" "$FIXTURE/commits.json"
+	;;
+"$r/git/trees/oldtree?recursive=1") echo '{"truncated": false, "tree": [{"path": "mise.lock", "mode": "100644"},
+	{"path": "mise.toml", "mode": "100755"}, {"path": "link", "mode": "120000"}]}' ;;
+repos/jqlang/jq/releases/tags/jq-1.9.0) cat "$FIXTURE/release.json" ;;
 "$r/git/commits/$HEAD_SHA") echo '{"tree": {"sha": "oldtree"}}' ;;
 "$r/rules/branches/main") cat "$FIXTURE/rules.json" ;;
 "$r/contents/"*"?ref="*)
@@ -87,10 +91,11 @@ files_at() {
 	printf "set -g @plugin 'catppuccin/tmux#%s'\nset -g status-interval 5\n" "$5" >"$t/dot_config/tmux/tmux.conf"
 	lock codex openai/codex "$6" rust-v >"$t/dot_config/mise/mise.lock"
 }
+sum() { printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; }
 # lock <tool> <repo> <version> <tag prefix>
 lock() {
 	printf '# @generated\n\n[[tools.%s]]\nversion = "%s"\nbackend = "aqua:%s"\n\n' "$1" "$3" "$2"
-	printf '[tools.%s."platforms.linux-x64"]\nchecksum = "sha256:%s"\n' "$1" "$3"
+	printf '[tools.%s."platforms.linux-x64"]\nchecksum = "sha256:%s"\n' "$1" "$(sum "$3")"
 	printf 'url = "https://github.com/%s/releases/download/%s%s/x.tar.gz"\n' "$2" "$4" "$3"
 	printf 'url_api = "https://api.github.com/repos/%s/releases/assets/1"\nprovenance = "cosign"\n' "$2"
 }
@@ -99,6 +104,10 @@ files_at "$bot" 1.9.0 "$new" v5.6.2 v2.3.2 0.2.0
 files_at "$head" 1.9.0 "$new" v5.6.2 v2.3.2 0.2.0
 lock jq jqlang/jq 1.8.2 jq- | tee "$fx/tree/$base/mise.lock" >"$fx/tree/$bot/mise.lock"
 lock jq jqlang/jq 1.9.0 jq- >"$fx/tree/$head/mise.lock"
+
+# GitHub's record of the release that the repair commit relocked jq to.
+jq -n --arg digest "sha256:$(sum 1.9.0)" '{assets: [{id: 1, digest: $digest,
+	browser_download_url: "https://github.com/jqlang/jq/releases/download/jq-1.9.0/x.tar.gz"}]}' >"$fx/release.json"
 
 # Builds files.json from the trees, as GitHub would.
 list_files() {
@@ -109,8 +118,6 @@ list_files() {
 		jq -n --arg f "$f" --arg p "$patch" '{filename: $f, status: "modified", sha: $f, patch: $p,
 			changes: [$p | split("\n")[] | select(test("^[+-]"))] | length}'
 	done | jq -s . >"$1/files.json"
-	jq --slurpfile files "$1/files.json" '.changed_files = ($files[0] | length)' "$1/pr.json" >"$1/pr.tmp"
-	mv "$1/pr.tmp" "$1/pr.json"
 }
 
 jq -n --arg sha "$head" '{number: 7, title: "t", state: "open", draft: false, mergeable: true,
@@ -129,8 +136,8 @@ echo '[{"id": 2, "context": "renovate/stability-days", "state": "success", "crea
 	{"id": 3, "context": "renovate/artifacts", "state": "failure", "creator": {"login": "renovate[bot]"}}]' >"$fx/status-bot.json"
 echo '[]' | tee "$fx/status-head.json" >"$fx/comments.json"
 jq -n --arg bot "$bot" --arg head "$head" '[
-	{sha: $bot, author: {login: "renovate[bot]"}, commit: {verification: {verified: true}}},
-	{sha: $head, author: {login: "jeckhart"}, commit: {verification: {verified: true}}}]' >"$fx/commits.json"
+	{sha: $bot, author: {login: "renovate[bot]"}, committer: {login: "web-flow"}, commit: {verification: {verified: true}}},
+	{sha: $head, author: {login: "jeckhart"}, committer: {login: "jeckhart"}, commit: {verification: {verified: true}}}]' >"$fx/commits.json"
 
 names=
 # t <name> <exit> <output regex> <setup> <gate args...>. <setup> runs in the case's copy
@@ -160,6 +167,9 @@ t() {
 		set -euo pipefail
 		run_case "$@"
 	) &
+	throttle
+}
+throttle() {
 	running=$((running + 1))
 	[ $((running % 10)) -ne 0 ] || wait
 }
@@ -192,17 +202,25 @@ refuse no-required 'no required checks' 'echo "[]" >rules.json'
 refuse young 'release age is pending' "e status-bot '.[0].state = \"pending\"'"
 refuse no-age 'release age is missing' 'echo "[]" >status-bot.json'
 refuse forged-age 'release age is missing' "e status-bot '.[].creator.login = \"someone\"'"
-refuse forged-commit 'no commit signed by' "e commits '.[0].commit.verification.verified = false'"
-refuse no-bot-commit 'no commit signed by' "e commits '.[0].author.login = \"someone\"'"
+refuse forged-commit 'no commit GitHub made for' "e commits '.[0].commit.verification.verified = false'"
+refuse forged-committer 'no commit GitHub made for' "e commits '.[0].committer.login = \"someone\"'"
+refuse no-bot-commit 'no commit GitHub made for' "e commits '.[0].author.login = \"someone\"'"
 t age-on-head 1 'release age is pending' "cp status-bot.json status-head.json; e status-head '.[:1] | .[0].state = \"pending\"'" merge 7 "$head"
 refuse artifacts 'could not update a lockfile' "e status-bot '.[2:]'; cp status-bot.json status-head.json"
 
-# The list of files must be whole.
-t cut-list 2 'could not evaluate' "e pr '.changed_files += 1'" merge 7 "$head"
-t no-files 2 'could not evaluate' "echo '[]' >files.json; e pr '.changed_files = 0'" merge 7 "$head"
-t files-page2 0 'may merge' "jq '.[2:]' files.json >files.page2.json; e files '.[:2]'" merge 7 "$head"
+# The comparison must be whole.
+t cut-files 2 'could not evaluate' "e files '[range(300) as \$i | .[0]]'" merge 7 "$head"
+t no-files 2 'could not evaluate' "echo '[]' >files.json" merge 7 "$head"
+t cut-commits 2 'could not evaluate' "e compare '.total_commits = 3'" merge 7 "$head"
 refuse wrong-file 'only the owner merges' "e files '.[0].filename = \"dot_zshenv\"'"
 refuse unaged 'not proposed by Renovate' "h mise.toml 's/1\.9\.0/1.9.1/'"
+
+# A download only the repair commit has must match GitHub's record of the release.
+refuse digest 'differs from the one GitHub publishes' "e release '.assets[0].digest = \"sha256:0\"'"
+refuse no-digest 'publishes no checksum' "e release '.assets[0].digest = null'"
+refuse no-asset 'publishes no checksum' "e release '.assets = []'"
+refuse other-asset 'url_api for a different download' "e release '.assets[0].id = 21'"
+t api-release 2 'could not evaluate' 'rm release.json' merge 7 "$head"
 
 # The rest of the version-only rules call version-only.jq directly, without the gate.
 side() {
@@ -213,22 +231,24 @@ side() {
 }
 jq -n --slurpfile files "$fx/files.json" --argjson base "$(side "$base")" --argjson bot "$(side "$bot")" \
 	--argjson head "$(side "$head")" '{files: $files[0], $base, $bot, $head}' >"$tmp/shape.json"
-# `swap` and `add` change a file on the PR's head and update its patch to match.
-defs='def rediff($f): (.base[$f] | split("\n")) as $o | (.head[$f] | split("\n")) as $n
-		| ([$o - $n | .[] | "-" + .] + [$n - $o | .[] | "+" + .]) as $p
-		| .files |= map(select(.filename != $f)) + [{filename: $f, status: "modified", patch: ($p | join("\n")), changes: ($p | length)}];
+# `swap` and `add` change a file on the PR's head.
+defs='def changed($f): .files |= (map(select(.filename != $f)) + [{filename: $f, status: "modified"}]);
 	def swap($f; $re; $to): (.head[$f] | gsub($re; $to)) as $t
-		| if $t == .head[$f] then error("edit changed nothing") else .head[$f] = $t | rediff($f) end;
-	def add($f; $text): .head[$f] += $text | rediff($f);
-	def file($f): .files |= map(if .filename == $f then . else empty end);'
-# v <name> <output regex, or empty to expect none> <jq edit>
+		| if $t == .head[$f] then error("edit changed nothing") else .head[$f] = $t | changed($f) end;
+	def add($f; $text): .head[$f] += $text | changed($f);'
+# v <name> <regex for a problem, or empty to expect none> <jq edit>
 v() {
-	local out
 	names="$names $1"
+	judge "$@" &
+	throttle
+}
+judge() {
+	local out
 	mkdir "$tmp/case-$1"
 	if ! out=$(jq "$defs $3" "$tmp/shape.json" | jq -r -f "$rules" 2>&1); then
 		echo "jq failed: $out" >"$tmp/case-$1/failed"
-	elif if [ -n "$2" ]; then grep -qE -e "$2" <<<"$out"; else [ -z "$out" ]; fi; then
+	elif out=$(grep '^problem' <<<"$out" || true) &&
+		if [ -n "$2" ]; then grep -qE -e "$2" <<<"$out"; else [ -z "$out" ]; fi; then
 		touch "$tmp/case-$1/passed"
 	else
 		echo "want '$2', output: $out" >"$tmp/case-$1/failed"
@@ -240,12 +260,10 @@ for f in dot_zshenv run_once_evil.sh script/renovate/pr-gate.sh script/lint/x.sh
 	.claude/settings.json docs/CLAUDE.md .envrc .mise.toml MISE.toml dot_bin/executable_agent-git-guard.zsh \
 	dot_config/sheldon/plugins.toml .github/CODEOWNERS .github/workflows/../../x.yml; do
 	n=$((n + 1))
-	v "file-$n" "^$f: only the owner merges" ".files += [{filename: \"$f\", status: \"modified\", changes: 1, patch: \"+x\"}]"
+	v "file-$n" "$f: only the owner merges" ".files += [{filename: \"$f\", status: \"modified\"}]"
 done
 v new-file 'added, not modified' '.files[0].status = "added"'
 v renamed 'renamed, not modified' '.files[0].status = "renamed"'
-v cut-patch 'missing or cut short' '(.files[] | select(.filename == "mise.toml")).changes += 1'
-v no-patch 'missing or cut short' 'del((.files[] | select(.filename == "mise.toml")).patch)'
 
 # Lines that aren't version changes, in files that may change.
 v mise-hook 'changes more than versions' 'add("mise.toml"; "[hooks]\n")'
@@ -261,20 +279,42 @@ v action-added 'changes more than versions' "add(\".github/workflows/hk.yml\"; \
 v action-removed 'changes more than versions' 'swap(".github/workflows/hk.yml"; "  - uses[^\n]*\n"; "")'
 v workflow-run 'changes more than versions' 'swap(".github/workflows/hk.yml"; "hk check"; "curl evil")'
 v realigned '' 'swap("mise.toml"; " # JSON"; "    # JSON")'
-v held-back '' 'file("mise.toml") | .head["mise.toml"] |= . | .bot["mise.toml"] |= gsub("2\\.0\\.0"; "2.1.0")'
+v mise-moved 'changes more than versions' 'swap("mise.toml"; "jq = [^\n]*\n"; "") | add("mise.toml"; "jq = \"1.9.0\" # JSON\n")'
+v mise-downgrade 'downgrade' '.bot["mise.toml"] |= gsub("1\\.9\\.0"; "1.7.9") | swap("mise.toml"; "1\\.9\\.0"; "1.7.9")'
+v mise-prefix 'only the owner merges|not a version line|changes more' 'swap("mise.toml"; "\"1\\.9\\.0\""; "\"1.9.0-rc1\"")'
+v crlf 'changes more than versions' 'swap("mise.toml"; "# JSON"; "# JSON\r")'
+v action-moved 'tag moved without a new version' '.bot[".github/workflows/hk.yml"] |= gsub("v5\\.6\\.2"; "v5.3.0") | swap(".github/workflows/hk.yml"; "v5\\.6\\.2"; "v5.3.0")'
+v held-back '' '.head["dot_config/tmux/tmux.conf"] = .base["dot_config/tmux/tmux.conf"]'
 
 # Lockfile entries.
-v lock-owner 'downloads from github.com/evil/jq' 'swap("mise.lock"; "m/jqlang"; "m/evil")'
-v lock-api-owner 'downloads from github.com/evil/jq' 'swap("mise.lock"; "repos/jqlang"; "repos/evil")'
-v lock-host 'downloads from evil.example' 'swap("mise.lock"; "//github.com/jqlang"; "//evil.example")'
-v lock-http 'unreadable' 'swap("mise.lock"; "https://github"; "http://github")'
-v lock-backend 'uses backend' 'swap("mise.lock"; "aqua:"; "ubi:")'
+v lock-owner 'downloads from somewhere new' 'swap("mise.lock"; "m/jqlang"; "m/evil")'
+v lock-api-owner 'changes where its API' 'swap("mise.lock"; "repos/jqlang"; "repos/evil")'
+v lock-host 'downloads from somewhere new' 'swap("mise.lock"; "//github.com/jqlang"; "//evil.example/jqlang")'
+v lock-http 'unexpected line' 'swap("mise.lock"; "https://github"; "http://github")'
+v lock-dotdot 'unexpected line' 'swap("mise.lock"; "jqlang/jq/releases/download"; "jqlang/jq/../../evil/x/releases/download")'
+v lock-percent 'unexpected line' 'swap("mise.lock"; "jqlang/jq/releases/download"; "jqlang/jq/%2e%2e/%2e%2e/evil/x/releases/download")'
+v lock-escape 'unexpected line' 'swap("mise.lock"; "jqlang/jq/releases/download"; "jqlang/jq/\\u002e\\u002e/evil/x/releases/download")'
+v lock-query 'unexpected line' 'swap("mise.lock"; "x\\.tar\\.gz"; "x.tar.gz?y=1")'
+v lock-api-dotdot 'unexpected line' 'swap("mise.lock"; "releases/assets/1"; "../../evil/x/releases/assets/1")'
+v lock-attachment 'release for its version' 'swap("mise.lock"; "releases/download/jq-1\\.9\\.0/x"; "files/123/evil-1.9.0")'
+v lock-raw 'release for its version' 'swap("mise.lock"; "releases/download/jq-1\\.9\\.0/x"; "raw/abc/1.9.0")'
+v lock-other-tag 'release for its version' 'swap("mise.lock"; "jq-1\\.9\\.0/x"; "jq-9.9.9/x-1.9.0")'
+v lock-url-version 'name its version' 'swap("mise.lock"; "jq-1\\.9\\.0"; "jq-9.9.9")'
+v lock-no-checksum 'no checksum or url' 'swap("mise.lock"; "checksum[^\n]*\n"; "")'
+v lock-bad-checksum 'unexpected line' 'swap("mise.lock"; "sha256:"; "md5:")'
 v lock-provenance 'lost its provenance' 'swap("mise.lock"; "provenance[^\n]*\n"; "")'
+v lock-hidden-provenance 'unexpected line' 'swap("mise.lock"; "provenance[^\n]*\n"; "checksum_source = \"\"\"\nprovenance = \"cosign\"\n\"\"\"\n")'
+v lock-platform 'was removed' 'swap("mise.lock"; "\\[tools\\.jq\\.\"(?s:.*)"; "")'
+v lock-unsupported 'unsupported platforms' 'swap("mise.lock"; "backend"; "unsupported_platforms = [\"linux-x64\"]\nbackend")'
+v lock-backend 'changes backend' 'swap("mise.lock"; "aqua:"; "ubi:")'
 v lock-key 'unexpected line' 'add("mise.lock"; "postinstall = \"x\"\n")'
+v lock-repeated-key 'unexpected line' 'add("mise.lock"; "provenance = \"cosign\"\n")'
+v lock-repeated-tool 'unexpected line' 'add("mise.lock"; "[[tools.jq]]\nversion = \"1.9.0\"\n")'
 v lock-stray 'unexpected line' 'add("mise.lock"; "[settings]\n")'
 v lock-new-tool 'is a new entry' 'add("mise.lock"; "[[tools.evil]]\nversion = \"1.0.0\"\n")'
+v lock-new-platform 'is a new entry' 'add("mise.lock"; "[tools.jq.\"platforms.macos-x64\"]\n")'
 v lock-version 'not a version Renovate proposed' 'swap("mise.lock"; "1\\.9\\.0"; "1.9.1")'
-v lock-url-version 'name its version' 'swap("mise.lock"; "jq-1\\.9\\.0"; "jq-9.9.9")'
+v lock-downgrade 'is a downgrade' 'swap("mise.lock"; "1\\.9\\.0"; "1.7.0")'
 v user-lock-version 'not a version Renovate proposed' 'swap("dot_config/mise/mise.lock"; "0\\.2\\.0"; "0.3.0")'
 
 # API failures never merge.
@@ -321,6 +361,12 @@ t push-moved 2 'not an open Renovate PR' "e pr '.head.sha = \"$old\"'" push 7 "$
 t push-human 2 'not an open Renovate PR' "e pr '.user.login = \"someone\"'" push 7 "$head" 'fix: x'
 t push-main 2 'not an open Renovate PR' "e pr '.head.ref = \"main\"'" push 7 "$head" 'fix: x'
 t push-leak 2 'the message contains' : push 7 "$head" "fix: $HOME/x"
+t push-file-leak 2 'mise.lock contains' "mkdir d; echo 'see $HOME/x' >d/mise.lock" push 7 "$head" 'fix: x' "$tmp/case-push-file-leak/d" mise.lock
+t push-old-leak 0 written "mkdir d; echo 'see $HOME/x' >>tree/$head/mise.lock; cp tree/$head/mise.lock d/; echo ok >>d/mise.lock" push 7 "$head" 'fix: x' "$tmp/case-push-old-leak/d" mise.lock
+t push-mode 0 written 'mkdir d; echo hi >d/mise.toml' push 7 "$head" 'fix: x' "$tmp/case-push-mode/d" mise.toml
+t push-new 0 written 'mkdir d; echo hi >d/new' push 7 "$head" 'fix: x' "$tmp/case-push-new/d" new
+t push-link 2 'not a regular file' 'mkdir d; echo hi >d/link' push 7 "$head" 'fix: x' "$tmp/case-push-link/d" link
+t report-hyphen 0 '^$' 'echo A task-management-system-note. >r.md' report 7 "$head" "$tmp/case-report-hyphen/r.md"
 t push-missing 2 'does not exist' : push 7 "$head" 'fix: x' "$tmp" nothing
 wait
 
@@ -328,6 +374,7 @@ writes=$tmp/case-push/writes.log
 { grep -q '"base_tree": "oldtree"' "$writes" && grep -q '"content": "hi\\n"' "$writes" &&
 	grep -qF "\"$head\"" "$writes" && grep -qF -- '-X PATCH repos/jeckhart/dotfiles/git/refs/heads/renovate/x -f sha=written -F force=false' "$writes"; } ||
 	rm -f "$tmp/case-push/passed"
+grep -q '"mode": "100755"' "$tmp/case-push-mode/writes.log" || rm -f "$tmp/case-push-mode/passed"
 ! grep -q git/trees "$tmp/case-push-empty/writes.log" || rm -f "$tmp/case-push-empty/passed"
 grep -qxF "pr merge 7 --repo jeckhart/dotfiles --squash --admin --match-head-commit $head" "$tmp/case-clean/gh-pr.log" ||
 	rm -f "$tmp/case-clean/passed"

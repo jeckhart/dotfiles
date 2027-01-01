@@ -186,6 +186,9 @@ and refuses anything but version changes (ADR-0011). When Renovate starts managi
 kind of file or line, add it to `script/renovate/version-only.jq`. Zsh plugin revisions are
 always the owner's to merge. Label a PR `hold` to keep the agent away from it.
 
+Releases wait 14 days, in Renovate and in mise (ADR-0012). To take an urgent tool fix
+sooner, run `mise upgrade --minimum-release-age 0s <tool>`.
+
 ### Embedded Rust / ESP32 Development
 
 `dot_bin/executable_monitor-serial.sh` connects to USB serial devices (auto-reconnects)

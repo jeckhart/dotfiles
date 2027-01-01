@@ -29,6 +29,7 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: --locked
+          minimum_release_age: 14d
       # zsh isn't preinstalled on GitHub's Linux runners (macOS runners ship it) and
       # isn't a mise-managed tool — the zsh-syntax hk step shells out to `zsh -n` directly.
       - if: runner.os == 'Linux'

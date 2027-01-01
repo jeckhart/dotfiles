@@ -22,6 +22,9 @@ codex = "latest" # OpenAI coding agent CLI
 "npm:@playwright/cli" = "latest"     # playwright-cli: browser automation for coding agents (npm backend)
 
 [settings]
+# Renovate's 14 days (ADR-0012), for what Renovate doesn't decide: "latest" and "lts", and
+# npm and PyPI dependencies. Exact pins and versions in mise.lock are not filtered.
+minimum_release_age = "14d"
 # Honor existing .python-version / .node-version project files (these are OFF by default in
 # mise, whose native files are mise.toml/.tool-versions). Keeps per-project pins working,
 # e.g. brezza-kasa-power's .python-version.

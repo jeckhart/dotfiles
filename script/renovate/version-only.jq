@@ -1,19 +1,29 @@
-# script/renovate/version-only.jq — prints every way a PR is more than a version bump.
-# No output means it only changes versions, to ones Renovate proposed.
+# script/renovate/version-only.jq — judges whether a PR is only a version bump.
+# pr-gate.sh runs this; the reasoning is in docs/adr/0011.
 #
 # Input: {files, base, bot, head}. `files` is GitHub's list of changed files. The others
 # map a path to its text on main, at Renovate's last commit, and at the PR's head.
-# pr-gate.sh runs this; the reasoning is in docs/adr/0011.
+#
+# Output, one per line:
+#   problem<TAB><reason>   the PR is more than a version bump
+#   verify<TAB><json>      a lockfile download that neither main nor Renovate's commit has,
+#                          as {repo, tag, url, url_api, checksum, where}: the caller must
+#                          confirm it against GitHub's own record of that release
 
 def lines: (. // "") | split("\n");
 
 # Formatters realign trailing comments when a version's width changes.
-def normal: gsub("\\s+#"; " #") | sub("\\s+$"; "");
+def normal: gsub(" +#"; " #") | sub(" +$"; "");
 
+def version: "(?<![0-9A-Za-z.])v?[0-9]+(\\.[0-9]+)+(?![0-9A-Za-z-])";
 def mask:
 	gsub("(?<![0-9A-Za-z])[0-9a-f]{40}(?![0-9A-Za-z])"; "SHA")
-	| gsub("(?<![0-9A-Za-z.])v?[0-9]+(\\.[0-9]+)+(?![0-9A-Za-z-])"; "VER")
+	| gsub(version; "VER")
 	| gsub("\"v?[0-9]+\""; "\"VER\"");
+
+# The first version in a line, as numbers that compare in order.
+def number: [match("(?<![0-9A-Za-z.])v?([0-9]+(\\.[0-9]+)*)(?![0-9A-Za-z])").captures[0].string][0] // ""
+	| split(".") | map(tonumber);
 
 # The one kind of line that may change in each file, after masking. Other files, and
 # zsh plugin revisions, are the owner's to merge.
@@ -24,90 +34,136 @@ def form:
 		"^(amends|import) \"package://github\\.com/jdx/hk/releases/download/VER/hk@VER#/[A-Za-z]+\\.pkl\"$"
 	elif . == "dot_config/tmux/tmux.conf" then "^set -g @plugin '[A-Za-z0-9._/-]+#VER'$"
 	elif . == ".chezmoiexternal.toml" then
-		"^\\s*url = \"https://github\\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/archive/refs/tags/VER\\.tar\\.gz\"$"
+		"^ *url = \"https://github\\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/archive/refs/tags/VER\\.tar\\.gz\"$"
 	elif test("^\\.github/workflows/[a-z-]+\\.yml$") then
-		"^\\s*(- )?uses: [A-Za-z0-9._/-]+@SHA # VER$"
+		"^ *(- )?uses: [A-Za-z0-9._/-]+@SHA # VER$"
 	else null end;
 
 # The config that pins the tools in each lockfile.
 def config: {"mise.lock": "mise.toml", "dot_config/mise/mise.lock": "dot_config/mise/config.toml"}[.];
 
-# A lockfile as a list of {tool, platform, key, value}.
-def entries:
-	reduce (lines[] | select(test("^\\s*(#.*)?$") | not)) as $l ({tool: "", platform: "", out: []};
-		if $l | test("^\\[\\[tools\\.[^\\]]+\\]\\]$") then
-			.tool = ($l | capture("^\\[\\[tools\\.(?<t>[^\\]]+)\\]\\]$").t) | .platform = ""
-			| .out += [{tool, platform, key: "tool", value: ""}]
-		elif $l | test("^\\[tools\\.[^\\]]+\\.\"platforms\\.[a-z0-9-]+\"\\]$") then
-			($l | capture("^\\[tools\\.(?<t>.+)\\.\"platforms\\.(?<p>[a-z0-9-]+)\"\\]$")) as $h
-			| .platform = $h.p
-			| if $h.t == .tool then . else .out += [{tool, platform, key: "stray", value: $l}] end
-		elif $l | test("^[a-z_]+ = ") then
+# --- config files -------------------------------------------------------------------
+
+# The masked files must be identical, so nothing moves and nothing else differs.
+def config_problems($f; $base; $bot; $head):
+	($f | form) as $form
+	| ($base | lines | map(normal)) as $old
+	| ($head | lines | map(normal)) as $new
+	| ($bot | lines | map(normal)) as $proposed
+	| if $head == null or $base == null then "\($f): could not be read"
+		elif ($old | map(mask)) != ($new | map(mask)) then "\($f): changes more than versions"
+		else
+			range($new | length) as $i
+			| $old[$i] as $o | $new[$i] as $n
+			| select($o != $n)
+			| if $n | mask | test($form) | not then "\($f): not a version line: \($n)"
+				elif any($proposed[]; . == $n) | not then "\($f): not proposed by Renovate: \($n)"
+				elif ($n | sub("@[0-9a-f]{40}"; "") | number) < ($o | sub("@[0-9a-f]{40}"; "") | number) then
+					"\($f): downgrade: \($n)"
+				elif ($n | test("@[0-9a-f]{40} ")) and ($n | sub("@[0-9a-f]{40}"; "")) == ($o | sub("@[0-9a-f]{40}"; "")) then
+					"\($f): the tag moved without a new version: \($n)"
+				else empty end
+		end;
+
+# --- lockfiles ----------------------------------------------------------------------
+
+def value_form: {
+	version: "\"v?[0-9][A-Za-z0-9.+_-]*\"",
+	backend: "\"[a-z]+:[A-Za-z0-9@/._-]+\"",
+	checksum: "\"(sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}|blake3:[0-9a-f]{64})\"",
+	checksum_source: "\"[a-z-]+\"",
+	provenance: "\"[a-z-]+\"",
+	unsupported_platforms: "\\[\"[a-z0-9-]+\"(, \"[a-z0-9-]+\")*\\]",
+	url: "\"https://[a-z0-9.-]+/[A-Za-z0-9@+._~/-]+\"",
+	url_api: "\"https://api\\.github\\.com/repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/releases/assets/[0-9]+\""
+};
+
+# {bad: [lines the parser doesn't know], at: {"<tool>|<platform>": {key: value}}}. The
+# tool's own table has an empty platform. A repeated table or key is bad: TOML parsers
+# may disagree about it.
+def parse:
+	reduce (lines[] | select(test("^(#.*)?$") | not)) as $l ({bad: [], at: {}, tool: null, here: null};
+		if $l | test("^\\[\\[tools\\.(\"[A-Za-z0-9:@/._-]+\"|[A-Za-z0-9_-]+)\\]\\]$") then
+			.tool = $l[8:-2] | .here = "\(.tool)|"
+			| if .at[.here] then .bad += [$l] else .at[.here] = {} end
+		elif .tool != null and ((.tool) as $t | ($l | startswith("[tools.\($t).\"platforms.")) and ($l | test("\\.\"platforms\\.[a-z0-9-]+\"\\]$")))
+		then
+			.here = "\(.tool)|\($l | capture("\\.\"platforms\\.(?<p>[a-z0-9-]+)\"\\]$").p)"
+			| if .at[.here] then .bad += [$l] else .at[.here] = {} end
+		elif .here != null and ($l | test("^[a-z_]+ = ")) then
 			($l | capture("^(?<k>[a-z_]+) = (?<v>.*)$")) as $e
-			| .out += [{tool, platform, key: $e.k, value: $e.v}]
-		else .out += [{tool, platform, key: "stray", value: $l}] end)
-	| .out;
+			| if value_form[$e.k] == null or ($e.v | test("^\(value_form[$e.k])$") | not) or .at[.here][$e.k] != null
+					or (($e.k | startswith("url")) and ($e.v | test("/\\.\\.?/|//.*//"))) then .bad += [$l]
+				else .at[.here][$e.k] = $e.v end
+		else .bad += [$l] end)
+	| {bad, at};
 
-# Where a download comes from: the repository on GitHub, otherwise the host.
-def source:
-	if test("^\"https://github\\.com/[^/\"]+/[^/\"]+/[^\"]*\"$") then
-		capture("^\"https://(?<s>github\\.com/[^/]+/[^/]+)/").s
-	elif test("^\"https://api\\.github\\.com/repos/[^/\"]+/[^/\"]+/[^\"]*\"$") then
-		capture("^\"https://api\\.(?<h>github\\.com)/repos/(?<s>[^/]+/[^/]+)/") | "\(.h)/\(.s)"
-	elif test("^\"https://[a-z0-9.-]+/[^\"]*\"$") then capture("^\"https://(?<s>[^/]+)/").s
-	else "unreadable \(.)" end;
-
-def versions: [.[] | select(.key == "version") | "\(.tool) \(.value)"];
-
-# Everything a bump must not add to a tool's entry.
-def facts:
-	. as $all
-	| (reduce (.[] | select(.key == "version")) as $v ({}; .[$v.tool] += [$v.value | gsub("^\"v?|\"$"; "")])) as $ver
-	| [.[] | . as $e
-		| if .key == "tool" then "\(.tool) is a new entry"
-			elif .key == "backend" then "\(.tool) uses backend \(.value)"
-			elif .key == "url" or .key == "url_api" then
-				"\(.tool) downloads from \(.value | source)",
-				(if .key == "url" and (any($ver[$e.tool][]?; . as $v | $e.value | contains($v)) | not)
-				then "\(.tool) has a url that doesn't name its version" else empty end)
-			elif .key | IN("version", "checksum", "checksum_source", "provenance", "unsupported_platforms") then empty
-			else "\(.tool) has an unexpected line: \(.key) \(.value)" end]
-	| unique;
-
-def provenance: [.[] | select(.key == "provenance") | "\(.tool) \(.platform)"];
+def bare: sub("^\"v?"; "") | sub("\"$"; "");
+# The repository and tag of a GitHub release download, or null.
+def release: capture("^\"https://github\\.com/(?<repo>[^/]+/[^/]+)/releases/download/(?<tag>[^/]+)/[^/]+\"$") // null;
+# Where a url points: the repository on GitHub, otherwise the host.
+def source: (capture("^\"https://(?<s>github\\.com/[^/]+/[^/]+)/") // capture("^\"https://(?<s>[^/]+)/")).s;
+def download: {url, url_api, checksum};
 
 def lock_problems($path; $base; $bot; $head; $pins):
-	($base | entries) as $b | ($bot | entries) as $r | ($head | entries) as $h
-	| (($h | facts) - ($b | facts) | .[] | "\($path): \(.)"),
-	([$h[] | select(.platform != "") | "\(.tool) \(.platform)"] as $present
-		| ($b | provenance) - ($h | provenance) | .[] | select(IN($present[]))
-		| "\($path): \(.) lost its provenance check"),
-	(($h | versions) - ($b | versions) - ($r | versions) | .[]
-		| . as $v | capture("^(?<tool>.+) \"(?<version>[^\" ]+)\"$") // {tool: $v, version: ""}
-		| . as $t
-		# mise.lock lags when Renovate couldn't regenerate it; the checked pins then decide.
-		| select(any($pins | lines[] | normal;
-			startswith("\($t.tool) = \"\($t.version)\"") or startswith("\($t.tool) = \"v\($t.version)\"")) | not)
-		| "\($path): \($v) is not a version Renovate proposed");
+	($base | parse) as $b | ($bot | parse) as $r | ($head | parse) as $h
+	| def problem: "problem\t\($path): \(.)";
+	if $base == null or $head == null then "could not be read" | problem
+	elif $h.bad != [] then $h.bad[] | "unexpected line: \(.)" | problem
+	else
+		(($b.at | keys) - ($h.at | keys) | .[] | "\(.) was removed" | problem),
+		($h.at | to_entries[]
+			| .key as $key | .value as $new | $b.at[$key] as $old | $r.at[$key] as $renovate
+			| ($key | split("|")) as [$tool, $platform]
+			| if $old == null then "\($key) is a new entry" | problem
+				elif $new == $old then empty
+				elif $platform == "" then
+					(if $new.backend != $old.backend then "\($tool) changes backend" | problem else empty end),
+					(if $new.unsupported_platforms != $old.unsupported_platforms then
+						"\($tool) changes its unsupported platforms" | problem else empty end),
+					(if $new.version == null then "\($tool) has no version" | problem
+						elif $new.version == $old.version then empty
+						elif ($new.version | number) < ($old.version | number) then "\($tool) is a downgrade" | problem
+						elif $new.version == $renovate.version then empty
+						# mise.lock lags when Renovate couldn't regenerate it; the checked pins then decide.
+						elif any($pins | lines[] | normal; . as $line | any("", "v"; . as $v
+							| $line | startswith("\($tool) = \"\($v)\($new.version | bare)\""))) then empty
+						else "\($tool) \($new.version) is not a version Renovate proposed" | problem end)
+				else
+					($h.at["\($tool)|"].version // "" | bare) as $version
+					| ($b.at["\($tool)|"].version // "" | bare) as $was
+					| (if $new.checksum == null or $new.url == null then "\($key) has no checksum or url" | problem
+						elif ($old.provenance != null) and $new.provenance == null then "\($key) lost its provenance check" | problem
+						elif $version == "" or $was == "" or ($new.url | contains($version) | not) then
+							"\($key) has a url that doesn't name its version" | problem
+						elif ($new.url | source) != ($old.url | source) then
+							"\($key) downloads from somewhere new: \($new.url)" | problem
+						elif ($new.url_api // "" | sub("[0-9]+\"$"; "")) != ($old.url_api // "" | sub("[0-9]+\"$"; "")) then
+							"\($key) changes where its API download comes from" | problem
+						elif ($new | download) == ($renovate | download) then empty
+						# Otherwise the caller checks the file against this release, so it must be
+						# the release for this version.
+						elif ($new.url | release.tag // "" | contains($version) | not) then
+							"\($key) has a url that isn't Renovate's or from the release for its version" | problem
+						else empty end)
+				end)
+	end;
+
+def downloads($path; $base; $bot; $head):
+	($base | parse) as $b | ($bot | parse) as $r | ($head | parse) as $h
+	| $h.at | to_entries[] | .key as $key | .value | select(.url != null)
+	| download as $new
+	| select(any($b.at[$key], $r.at[$key]; . != null and download == $new) | not)
+	| (.url | release) // {repo: null, tag: null}
+	| . + ($new | map_values(if . == null then null else .[1:-1] end)) + {where: "\($path): \($key)"};
 
 . as $in
 | .files[]
 | .filename as $f
-| if .status != "modified" then "\($f): \(.status), not modified"
+| if .status != "modified" then "problem\t\($f): \(.status), not modified"
 	elif $f | config then
-		lock_problems($f; $in.base[$f]; $in.bot[$f]; $in.head[$f]; $in.head[$f | config])
-	elif ($f | form) == null then "\($f): only the owner merges changes to this file"
-	else
-		($f | form) as $form
-		| ((.patch // "") | split("\n")) as $patch
-		| [$patch[] | select(startswith("-")) | .[1:] | normal] as $old
-		| [$patch[] | select(startswith("+")) | .[1:] | normal] as $new
-		| (($in.bot[$f] | lines | map(normal)) + ($in.base[$f] | lines | map(normal))) as $proposed
-		| if ($old | length) + ($new | length) != .changes or .changes == 0 then
-				"\($f): the diff is missing or cut short"
-			elif ($old | map(mask)) != ($new | map(mask)) then "\($f): changes more than versions"
-			else
-				($new[] | select(mask | test($form) | not) | "\($f): not a version line: \(.)"),
-				($new - $proposed | .[] | "\($f): not proposed by Renovate: \(.)")
-			end
+		lock_problems($f; $in.base[$f]; $in.bot[$f]; $in.head[$f]; $in.head[$f | config]),
+		(downloads($f; $in.base[$f]; $in.bot[$f]; $in.head[$f]) | "verify\t\(tojson)")
+	elif ($f | form) == null then "problem\t\($f): only the owner merges changes to this file"
+	else config_problems($f; $in.base[$f]; $in.bot[$f]; $in.head[$f]) | "problem\t\(.)"
 	end

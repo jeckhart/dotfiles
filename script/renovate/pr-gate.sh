@@ -52,20 +52,20 @@ pages() { api --paginate "$@" | jq -s 'add // []'; }
 
 pull() { api "repos/$repo/pulls/$1" | jq -e --argjson pr "$1" 'select(.number == $pr)'; }
 
-# The changed files, refusing a list GitHub cut short.
-files() {
-	local count list
-	count=$(pull "$1" | jq '.changed_files') || return 2
-	list=$(pages "repos/$repo/pulls/$1/files?per_page=100") || return 2
-	jq -e --argjson count "$count" 'select(length == $count and length > 0)' <<<"$list"
+# What a commit adds to main, refusing an answer GitHub cut short. Asking about the commit
+# rather than the PR keeps every later check on the commit that was reviewed.
+compare() {
+	api "repos/$repo/compare/main...$1" |
+		jq -e 'select((.files | length) < 300 and .files != [] and .total_commits == (.commits | length))'
 }
 
-# The PR's commits from the head back to Renovate's last one, which must be signed by
-# GitHub: an author alone can be forged. Empty if Renovate has none.
+# The commits from <sha> back to Renovate's last one. GitHub must have made that commit
+# itself: an author can be forged, and `verified` only vouches for the committer. Empty if
+# Renovate has none.
 commits() {
-	pages "repos/$repo/pulls/$1/commits?per_page=100" | jq -r --arg bot "$bot" '
-		reverse | map({sha, bot: (.author.login == $bot and .commit.verification.verified)})
-		| (map(.bot) | index(true)) as $i | if $i == null then empty else .[:$i + 1][].sha end'
+	jq -r --arg bot "$bot" '.commits | reverse
+		| map({sha, bot: (.author.login == $bot and .committer.login == "web-flow" and .commit.verification.verified)})
+		| (map(.bot) | index(true)) as $i | if $i == null then empty else .[:$i + 1][].sha end' <<<"$1"
 }
 
 # The newest state Renovate itself gave a commit, or "missing".
@@ -74,7 +74,8 @@ status() {
 		'[.[] | select(.creator.login == $bot and .context == $context)] | max_by(.id).state // "missing"'
 }
 
-# Renovate's release-age verdict. Repair commits after its own don't carry one.
+# Renovate's release-age verdict, given `compare` output. Repair commits after its own
+# don't carry one.
 release_age() {
 	local list sha state
 	list=$(commits "$1") || return 2
@@ -87,10 +88,8 @@ release_age() {
 
 # Identifies what a PR changes, and stays the same when Renovate rebases it.
 change_id() {
-	local list
-	list=$(files "$1") || return 2
-	jq -c 'sort_by(.filename) | map([.filename, .status,
-		(if .patch then [.patch | split("\n")[] | select(test("^[+-]"))] else .sha end)])' <<<"$list" |
+	jq -c '.files | sort_by(.filename) | map([.filename, .status,
+		(if .patch then [.patch | split("\n")[] | select(test("^[+-]"))] else .sha end)])' <<<"$1" |
 		git hash-object --stdin
 }
 
@@ -105,7 +104,7 @@ reported() {
 }
 
 pending() {
-	local prs pr sha age id seen found=1
+	local prs pr sha diff age id seen found=1
 	prs=$(pages "repos/$repo/pulls?state=open&base=main&per_page=100" |
 		jq -r --arg repo "$repo" --arg bot "$bot" '.[]
 			| select(.user.login == $bot and .head.repo.full_name == $repo)
@@ -113,9 +112,10 @@ pending() {
 			| "\(.number) \(.head.sha)"') || die "could not list pull requests"
 	while read -r pr sha; do
 		[ -n "$pr" ] || continue
-		age=$(release_age "$pr") || die "could not read the release age of #$pr"
+		diff=$(compare "$sha") || die "could not read the changes in #$pr"
+		age=$(release_age "$diff") || die "could not read the release age of #$pr"
 		[ "$age" != pending ] || continue
-		id=$(change_id "$pr") || die "could not read the changes in #$pr"
+		id=$(change_id "$diff") || die "could not read the changes in #$pr"
 		seen=$(reported "$pr" "$id") || die "could not read the comments on #$pr"
 		[ "$seen" = false ] || continue
 		echo "#$pr $sha"
@@ -142,34 +142,62 @@ fetch() {
 	cat "$tmp/$name"/* | jq -s 'add' >"$tmp/$name.json"
 }
 
+# verify <verify lines> — confirms downloads against the releases they claim to be from.
+verify() {
+	local wanted=$1 releases release n=0 pids='' pid
+	releases=$(jq -rn --argjson w "$wanted" '[$w[] | select(.repo) | "\(.repo)/releases/tags/\(.tag)"] | unique[]') || return 2
+	mkdir "$tmp/releases"
+	echo '{}' >"$tmp/releases/0"
+	while IFS= read -r release; do
+		[ -n "$release" ] || continue
+		n=$((n + 1))
+		(
+			set -euo pipefail
+			api "repos/$release" | jq '[.assets[] | {(.browser_download_url): {id, digest}}] | add // {}' >"$tmp/releases/$n"
+		) &
+		pids="$pids $!"
+	done <<<"$releases"
+	for pid in $pids; do wait "$pid" || return 2; done
+	cat "$tmp/releases"/* | jq -rs --argjson w "$wanted" 'add as $assets | $w[]
+		| $assets[.url] as $asset
+		| if .repo == null or $asset.digest == null then "\(.where) has a download GitHub publishes no checksum for"
+			elif $asset.digest != .checksum then "\(.where) has a checksum that differs from the one GitHub publishes"
+			elif .url_api != null and (.url_api | endswith("/assets/\($asset.id)") | not) then
+				"\(.where) has a url_api for a different download"
+			else empty end'
+}
+
 shape_reasons() {
-	local pr=$1 sha=$2 list base renovate paths path
-	files "$pr" >"$tmp/files.json" || return 2
-	list=$(commits "$pr") || return 2
+	local sha=$2 diff list base renovate paths path out wanted
+	diff=$(compare "$sha") || return 2
+	list=$(commits "$diff") || return 2
 	renovate=${list##*$'\n'}
 	[ -n "$renovate" ] || {
-		echo "has no commit signed by $bot"
+		echo "has no commit GitHub made for $bot"
 		return
 	}
-	base=$(api "repos/$repo/compare/main...$sha" | jq -er '.merge_base_commit.sha') || return 2
+	base=$(jq -er '.merge_base_commit.sha' <<<"$diff") || return 2
 
 	# Only files that exist on every side; the rest are refused by name alone.
-	paths=$(jq -r '[.[] | select(.status == "modified").filename
+	paths=$(jq -r '[.files[] | select(.status == "modified").filename
 		| select(test("^(mise\\.(toml|lock)|hk\\.pkl|\\.chezmoiexternal\\.toml|dot_config/(mise/(config\\.toml|mise\\.lock)|tmux/tmux\\.conf)|\\.github/workflows/[a-z-]+\\.yml)$"))]
-		| . + ["mise.toml", "dot_config/mise/config.toml"] | unique[]' "$tmp/files.json") || return 2
+		| . + ["mise.toml", "dot_config/mise/config.toml"] | unique[]' <<<"$diff") || return 2
 	set --
 	while IFS= read -r path; do set -- "$@" "$path"; done <<<"$paths"
 	fetch base "$base" "$@" || return 2
 	fetch bot "$renovate" "$@" || return 2
 	fetch head "$sha" "$@" || return 2
-	jq -rn --slurpfile files "$tmp/files.json" --slurpfile base "$tmp/base.json" \
+	out=$(jq -n --argjson diff "$(jq '{files: [.files[] | {filename, status}]}' <<<"$diff")" --slurpfile base "$tmp/base.json" \
 		--slurpfile bot "$tmp/bot.json" --slurpfile head "$tmp/head.json" \
-		'{files: $files[0], base: $base[0], bot: $bot[0], head: $head[0]}' |
-		jq -r -f "$here/version-only.jq"
+		'$diff + {base: $base[0], bot: $bot[0], head: $head[0]}' |
+		jq -r -f "$here/version-only.jq") || return 2
+	sed -n $'s/^problem\t//p' <<<"$out"
+	wanted=$(sed -n $'s/^verify\t//p' <<<"$out" | jq -s .) || return 2
+	[ "$wanted" = '[]' ] || verify "$wanted"
 }
 
 reasons() {
-	local pr=$1 sha=$2 json behind required runs name conclusion state
+	local pr=$1 sha=$2 json diff behind required runs name conclusion state
 
 	json=$(pull "$pr") || return 2
 	jq -r --arg repo "$repo" --arg bot "$bot" --arg sha "$sha" '
@@ -185,7 +213,8 @@ reasons() {
 
 	shape_reasons "$pr" "$sha" || return 2
 
-	behind=$(api "repos/$repo/compare/main...$sha" | jq -r '.behind_by') || return 2
+	diff=$(compare "$sha") || return 2
+	behind=$(jq -r '.behind_by' <<<"$diff") || return 2
 	[ "$behind" = 0 ] || echo "is $behind commit(s) behind main"
 
 	required=$(api "repos/$repo/rules/branches/main" |
@@ -201,7 +230,7 @@ reasons() {
 		[ "$conclusion" = success ] || echo "required check '$name' is $conclusion"
 	done <<<"$required"
 
-	state=$(release_age "$pr") || return 2
+	state=$(release_age "$diff") || return 2
 	[ "$state" = success ] || echo "minimum release age is $state"
 	state=$(status "$sha" renovate/artifacts) || return 2
 	[ "$state" != failure ] || echo "Renovate could not update a lockfile"
@@ -221,21 +250,22 @@ verdict() {
 # The repo is public. Catches the private details an agent is likeliest to paste.
 public() {
 	local file=$1
-	[ -s "$file" ] || die "$2 is empty"
 	if grep -qiF -e "$HOME" -e "$(hostname -s)" "$file" ||
-		grep -qiE '/(users|home)/[a-z]|/private/|/var/folders/|~/(projects|orca)|op://|\.ts\.net|fd7a:115c|[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}' "$file" ||
+		grep -qiE '/(users|home)/[a-z]|/private/|/var/folders/|~/(projects|orca)|op://|\.ts\.net|fd7a:115c|[a-z0-9._%+-]+@[a-z][a-z0-9-]*(\.[a-z0-9-]+)*\.[a-z]{2,}' "$file" ||
 		grep -qE '(^|[^0-9.])(10\.[0-9]+|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.[0-9]+\.[0-9]+' "$file" ||
-		grep -qE 'gh[opsur]_[A-Za-z0-9]{16}|github_pat_|sk-[A-Za-z0-9_-]{16}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{16}|PRIVATE KEY' "$file"; then
+		grep -qE 'gh[opsur]_[A-Za-z0-9]{16}|github_pat_|(^|[^A-Za-z])sk-[A-Za-z0-9_-]{16}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{16}|PRIVATE KEY' "$file"; then
 		die "$2 contains a local path, hostname, address, email, vault reference or token"
 	fi
 }
 
 report() {
-	local pr=$1 sha=$2 file=$3 head id
+	local pr=$1 sha=$2 file=$3 head diff id
+	[ -s "$file" ] || die "$file is empty"
 	public "$file" 'the report'
 	head=$(pull "$pr" | jq -r '.head.sha') || die "could not read #$pr"
 	[ "$head" = "$sha" ] || die "the head of #$pr is now $head; review that first"
-	id=$(change_id "$pr") || die "could not read the changes in #$pr"
+	diff=$(compare "$sha") || die "could not read the changes in #$pr"
+	id=$(change_id "$diff") || die "could not read the changes in #$pr"
 	{
 		marker "$id"
 		printf '\nReviewed at %s.\n\n' "$sha"
@@ -244,7 +274,7 @@ report() {
 }
 
 push() {
-	local pr=$1 sha=$2 message=$3 dir=${4:-} ref tree path commit
+	local pr=$1 sha=$2 message=$3 dir=${4:-} ref tree path commit modes mode
 	shift 3
 	[ $# -eq 0 ] || shift
 	printf '%s\n' "$message" >"$tmp/message"
@@ -255,10 +285,25 @@ push() {
 		die "#$pr is not an open Renovate PR at $sha"
 	tree=$(api "repos/$repo/git/commits/$sha" | jq -er '.tree.sha') || die "could not read $sha"
 	if [ $# -gt 0 ]; then
+		modes=$(api "repos/$repo/git/trees/$tree?recursive=1" | jq -e 'select(.truncated | not).tree') || die "could not list the files"
 		for path in "$@"; do
 			[ -f "$dir/$path" ] || die "$dir/$path does not exist"
-			jq -Rs --arg path "$path" '{path: $path, mode: "100644", type: "blob", content: .}' "$dir/$path"
-		done | jq -s --arg base "$tree" '{base_tree: $base, tree: .}' >"$tmp/tree" || exit 2
+			mode=$(jq -r --arg path "$path" '[.[] | select(.path == $path).mode][0] // "new"' <<<"$modes")
+			case $mode in
+			new) : >"$tmp/old" ;;
+			100644 | 100755)
+				api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/$path?ref=$sha" >"$tmp/old" ||
+					die "could not read $path"
+				;;
+			*) die "$path is not a regular file" ;;
+			esac
+			# Only the lines this adds: the rest is public already.
+			grep -vxF -f "$tmp/old" "$dir/$path" >"$tmp/added" || true
+			public "$tmp/added" "$path"
+			jq -Rs --arg path "$path" --arg mode "${mode/new/100644}" \
+				'{path: $path, mode: $mode, type: "blob", content: .}' "$dir/$path"
+		done >"$tmp/blobs"
+		jq -s --arg base "$tree" '{base_tree: $base, tree: .}' "$tmp/blobs" >"$tmp/tree"
 		tree=$(api -X POST "repos/$repo/git/trees" --input "$tmp/tree" | jq -er '.sha') || die "could not write the files"
 	fi
 	commit=$(jq -n --arg message "$message" --arg tree "$tree" --arg parent "$sha" '{$message, $tree, parents: [$parent]}' |

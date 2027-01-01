@@ -43,6 +43,7 @@ jobs:
           # valid URL/checksum for this platform yet, and `--locked` would hard-fail
           # before `mise lock` gets a chance to repair it.
           install: false
+          minimum_release_age: 14d
       - name: repair mise.lock checksums
         env:
           GITHUB_TOKEN: ${{ github.token }}

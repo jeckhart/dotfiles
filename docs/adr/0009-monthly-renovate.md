@@ -1,6 +1,7 @@
 # ADR 0009: Renovate runs monthly and proposes every update at once
 
-Status: Accepted (decision 6 replaced by [ADR-0011](0011-renovate-agent-merges.md))
+Status: Accepted (decision 5 and lockfile maintenance replaced by
+[ADR-0012](0012-release-age.md), decision 6 by [ADR-0011](0011-renovate-agent-merges.md))
 
 ## Context
 

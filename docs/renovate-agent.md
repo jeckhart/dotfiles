@@ -51,8 +51,12 @@ That copy, and this file, come from `main`.
 Read the whole diff with `gh pr diff <pr>`.
 
 - **The gate checks the mechanics**: `pr-gate.sh shape <pr> <sha>` passes only if the PR
-  changes nothing but versions, to ones Renovate proposed, from the same upstream
-  repositories. Your job is whether the new versions are wanted.
+  changes nothing but versions, to ones Renovate proposed, downloaded from the same
+  upstream repositories with the checksums Renovate recorded or GitHub publishes. Your job
+  is whether the new versions are wanted.
+- **Release age missing.** The gate refuses a PR whose age Renovate didn't confirm. That
+  is usually a security fix, which skips the 14 days on purpose. Review it and report it
+  promptly, for the owner to merge.
 - **Release notes** for every version crossed. Look for breaking changes, dropped
   platforms, and changed defaults that reach something this repo configures. Search the
   repo for how the tool is used.
@@ -64,6 +68,7 @@ Read the whole diff with `gh pr diff <pr>`.
 - Zsh plugin revisions (`dot_config/sheldon/plugins.toml`). They have no release age and
   run in every shell. Read the upstream compare for new network calls, `eval` of fetched
   content, a change of maintainer, and changed behaviour.
+- A tool that drops a platform or changes where it is downloaded from.
 - An update that needs changes elsewhere in the repo. You may push the adaptation to the
   branch so the owner only has to check and merge it.
 
@@ -84,8 +89,11 @@ pr-gate.sh push <pr> <sha> '<message>'          # an empty commit, to start the 
 ```
 
 - **Relocking.** Only if `shape` passes at that commit: copy just `mise.toml` and
-  `mise.lock` into the temporary directory and run `mise lock` there. It repairs checksums
-  at the pinned versions without installing anything. Never use `--bump`.
+  `mise.lock` into the temporary directory, run `mise trust "$dir/mise.toml"`, then
+  `mise lock` there, then `mise trust --untrust "$dir/mise.toml"`. It repairs checksums at
+  the pinned versions without installing anything. Never use `--bump`. Don't relock
+  `dot_config/mise/`: resolving its Python tools may build packages. If that lockfile is
+  broken, report it.
 - **Formatting.** The `renovate-autofix` workflow fixes it and pushes its own commit. Its
   pushes don't start the required checks, so if the head commit has none, push an empty
   commit.
@@ -93,7 +101,8 @@ pr-gate.sh push <pr> <sha> '<message>'          # an empty commit, to start the 
   the lockfile, keep the others, and say so in the commit message.
 - **A failure unrelated to the PR.** Rerun it once with `gh run rerun <id> --failed` and
   file a bead for the flake.
-- Don't disable a check to get past it.
+- Don't disable a check to get past it, and never tick a box on Renovate's dashboard: the
+  ones under "Pending Status Checks" skip the release age.
 - Wait for checks with `gh pr checks <pr> --watch`. Stop after three repair attempts on
   one PR.
 
