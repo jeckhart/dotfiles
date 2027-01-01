@@ -6,8 +6,11 @@
 # the node with the new connect list.
 {{ if not .radicle -}}
 # radicle disabled repo-wide (.chezmoidata.toml): stop a node left running by an earlier apply.
+# The plist is removed here because .chezmoiignore skips it, which also defeats .chezmoiremove;
+# left in place, launchd would start the node at the next login.
 {{ if eq .chezmoi.os "darwin" -}}
 launchctl bootout "gui/$(id -u)/dev.radicle.node" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/dev.radicle.node.plist"
 {{ else if .isWSL2 -}}
 systemctl --user disable --now radicle-node.service 2>/dev/null || true
 {{ end -}}
