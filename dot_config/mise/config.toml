@@ -27,3 +27,5 @@ codex = "latest" # OpenAI coding agent CLI
 # e.g. brezza-kasa-power's .python-version.
 idiomatic_version_file_enable_tools = ["node", "python"]
 lockfile = true
+# The platforms these dotfiles run on: WSL2, macOS and Windows.
+lockfile_platforms = ["linux-x64", "macos-arm64", "windows-x64"]
