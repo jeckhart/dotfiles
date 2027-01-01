@@ -20,6 +20,11 @@ chezmoi edit <file>    # Edit a managed file's source
 chezmoi cd             # Open the source repo
 ```
 
+In a git worktree, plain `chezmoi` commands still read the default source directory (the
+main checkout), not the worktree. Preview a worktree's changes with
+`chezmoi --source "$PWD" diff` from its root. `apply` writes to the real `$HOME` whichever
+source it reads, so don't run it from a worktree unless the user asks.
+
 New-machine bootstrap is `script/setup` (fetched standalone via `curl | bash`, see
 README) — it installs Homebrew + chezmoi, then hands off to `chezmoi init --apply`. On a
 fresh machine, answer the 1Password vault prompt at `chezmoi init` so `op:///...`
