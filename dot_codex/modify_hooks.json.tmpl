@@ -1,4 +1,9 @@
-{
+#!/bin/sh
+# ~/.codex/hooks.json — merged into, never overwritten: Orca adds its own hooks at runtime.
+# See docs/adr/0005-agent-git-guardrails.md.
+set -eu
+
+desired='{
   "hooks": {
     "PreToolUse": [
       {
@@ -12,4 +17,6 @@
       }
     ]
   }
-}
+}'
+
+{{ includeTemplate "agent-hooks/merge" . }}

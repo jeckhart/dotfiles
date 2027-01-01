@@ -11,7 +11,8 @@
 # ends in $marker, or whose command is a known unmarked raw form that a plain
 # `rtk init -g` / `caveman hooks install` writes by hand — then append the current set,
 # leaving every other hook in that array untouched. rtk is not wired, so its raw form is
-# only ever removed.
+# only ever removed. An array whose managed entries already match is left as is, so hooks
+# other tools append after ours don't cause a reorder on every apply.
 # See docs/adr/0005-agent-git-guardrails.md and docs/adr/0008-hook-rewrites-and-worktree-isolation.md.
 #
 # Every managed hook runs under claude-hook-timer.zsh, which appends one line per run to
@@ -82,18 +83,14 @@ printf '%s' "$current" | jq \
 	| ($live + ($d | with_entries(.key as $k | select(($live | has($k)) | not)))) as $merged
 	| (reduce ($owned[]) as $k ($merged;
 			if ($d | has($k)) then .[$k] = $d[$k] else . end)) as $enforced
-	| reduce ($managed | keys_unsorted[]) as $event ($enforced;
-		.hooks[$event] = (
-			([(.hooks[$event] // [])[]
-				| select(
-					((.hooks // []) | any(
-						( (.command // "") as $c
-							| ($c | endswith($marker))
-								or (($stale | index($c)) != null)
-								or ($c | endswith($shrink_suffix)) )
-					)) | not
-				)
-			])
-			+ $managed[$event]
-		))
+	| def ours: (.hooks // []) | any(
+			(.command // "") as $c
+			| ($c | endswith($marker))
+				or (($stale | index($c)) != null)
+				or ($c | endswith($shrink_suffix)) );
+	reduce ($managed | keys_unsorted[]) as $event ($enforced;
+		(.hooks[$event] // []) as $entries
+		| if [$entries[] | select(ours)] == $managed[$event] then .
+			else .hooks[$event] = [$entries[] | select(ours | not)] + $managed[$event]
+			end)
 '

@@ -1,0 +1,34 @@
+{{- /* Body of a modify_ script for an agent's hooks.json: merges $desired (set by the
+			 caller) into the live file on stdin. Other tools (Orca) write hooks there at
+			 runtime, so only entries running agent-git-guard.zsh are managed. When those
+			 already match, nothing moves: Codex keys hook trust by array position. Top-level
+			 keys other than `hooks` are seeds. */ -}}
+{{ includeTemplate "brew/shellenv" . }}
+current=$(cat)
+
+if ! command -v jq >/dev/null 2>&1; then
+	# Fresh bootstrap: jq isn't installed yet. Seed an absent file, otherwise pass it through.
+	if [ -n "$current" ]; then
+		printf '%s\n' "$current"
+		echo "hooks.json: jq not found; left the live file unchanged" >&2
+	else
+		printf '%s\n' "$desired"
+	fi
+	exit 0
+fi
+
+[ -n "$current" ] || current='{}'
+
+# Codex nests commands under .hooks[]; Cursor puts .command on the entry itself.
+printf '%s' "$current" | jq --argjson d "$desired" '
+	def managed: [.command, ((.hooks // [])[] | .command)]
+		| any((. // "") | endswith("/.bin/agent-git-guard.zsh"));
+	. as $live
+	| (. + ($d | with_entries(.key as $k | select(($live | has($k)) | not)))) as $seeded
+	| reduce ($d.hooks | keys_unsorted[]) as $event ($seeded;
+		(.hooks[$event] // []) as $entries
+		| if [$entries[] | select(managed)] == $d.hooks[$event] then .
+			else .hooks[$event] = [$entries[] | select(managed | not)] + $d.hooks[$event]
+			end)
+'
+{{- /* callers supply the final newline */ -}}

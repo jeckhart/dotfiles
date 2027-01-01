@@ -1,0 +1,19 @@
+#!/bin/sh
+# ~/.cursor/hooks.json — merged into, never overwritten: Orca adds its own hooks at runtime.
+# See docs/adr/0005-agent-git-guardrails.md.
+set -eu
+
+desired='{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "type": "command",
+        "command": "{{ .chezmoi.homeDir }}/.bin/agent-git-guard.zsh",
+        "timeout": 10
+      }
+    ]
+  }
+}'
+
+{{ includeTemplate "agent-hooks/merge" . }}

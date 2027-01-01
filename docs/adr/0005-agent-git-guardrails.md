@@ -158,8 +158,13 @@ live, so `$d * .` never applies it), and owning would delete the other two hooks
 drop any prior `PreToolUse` entry whose command ends in a marker
 (`" # chezmoi-managed-hook"`), then append the current one. Idempotent, survives Claude
 Code rewriting the file at runtime, survives the guard script's path changing, and never
-touches the Supacode/`bd prime` entries. `~/.cursor/hooks.json` and `~/.codex/hooks.json`
-have no such competing runtime writer, so both are plain chezmoi-owned templates.
+touches the Supacode/`bd prime` entries. An array whose managed entries already match is
+left alone, so hooks appended after them don't reorder on every apply.
+
+`~/.cursor/hooks.json` and `~/.codex/hooks.json` have a competing runtime writer too: Orca
+adds its status hooks to both. They are `modify_` scripts sharing
+`.chezmoitemplates/agent-hooks/merge`, which manages only the entries that run
+`agent-git-guard.zsh`, identified by command path rather than a marker.
 
 The same reconciliation now manages two more `PreToolUse` entries — rtk's and caveman's
 command-rewrite hooks, each wrapped in a passthrough shim so their rewrite can't wrap a
