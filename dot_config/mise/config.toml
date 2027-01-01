@@ -10,10 +10,16 @@ cargo-binstall = "latest" # installs prebuilt cargo crate binaries instead of bu
 lazyjournal = "latest"    # TUI for journalctl/docker/file logs (aqua:Lifailon/lazyjournal)
 # codex lives here rather than in the Brewfile because brew ships it only as a macOS cask,
 # which never installs under Linuxbrew; mise's aqua backend has prebuilt binaries for both.
-codex = "latest"                 # OpenAI coding agent CLI
-"pipx:harbor" = "latest"         # Harbor eval CLI (harbor/hr/hb) — uvx-backed
-"npm:openwiki" = "latest"        # LangChain's repo-documentation CLI for coding agents (no brew formula, not in the mise registry — npm backend)
-"npm:@playwright/cli" = "latest" # playwright-cli: browser automation for coding agents (npm backend)
+# Upgrade with `mise upgrade codex` (`codex update` can't detect a mise install), then
+# `chezmoi re-add ~/.config/mise/mise.lock` to carry the new lock back to the source.
+codex = "latest" # OpenAI coding agent CLI
+# bd lives here rather than in the Brewfile because brew tracks only the latest release, and
+# every bd sharing a Dolt database must be the same version. Bumping it can require a one-way
+# `bd migrate schema`, run from one machine only.
+"github:gastownhall/beads" = "1.4.0" # Git-backed issue tracker (bd)
+"pipx:harbor" = "latest"             # Harbor eval CLI (harbor/hr/hb) — uvx-backed
+"npm:openwiki" = "latest"            # LangChain's repo-documentation CLI for coding agents (no brew formula, not in the mise registry — npm backend)
+"npm:@playwright/cli" = "latest"     # playwright-cli: browser automation for coding agents (npm backend)
 
 [settings]
 # Honor existing .python-version / .node-version project files (these are OFF by default in

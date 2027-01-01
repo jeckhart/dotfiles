@@ -76,8 +76,7 @@ brew 'hk'                         # Git hook / pre-commit lint manager (jdx)
 brew 'dprint'                     # Markdown/JSON/YAML formatter driven by hk.pkl
 brew 'pkl'                        # Config language used to write/format hk.pkl itself
 
-# Issue tracking (bd) + its backing store
-brew 'beads'                      # Git-backed issue tracker (bd)
+# Backing store for issue tracking (bd itself is pinned in dot_config/mise/config.toml)
 brew 'dolt'                       # Versioned SQL DB backing beads
 
 # Language runtimes — mise manages node, python, etc. (replaces nodenv + pyenv).
