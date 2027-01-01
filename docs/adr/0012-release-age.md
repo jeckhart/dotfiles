@@ -44,4 +44,6 @@ alone, which left gaps:
   lockfile, and exact pins, are not checked against it.
 - Not covered: Homebrew, direct `npx`, `npm` and `uvx` runs, Neovim plugins, and a bad
   release nobody notices in 14 days. Tag dates, which Renovate uses for most GitHub tools
-  and actions, are set by the publisher and can be backdated.
+  and actions, are set by the publisher and can be backdated. tmux plugins and the
+  tarballs in `.chezmoiexternal.toml` are pinned by tag without a hash, so a moved tag
+  arrives without a PR.

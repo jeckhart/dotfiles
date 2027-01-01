@@ -58,6 +58,7 @@ case $1 in
 	jq -s '{total_commits: (.[2] | length), files: .[1], commits: .[2]} + .[0]' \
 		"$FIXTURE/compare.json" "$FIXTURE/files.json" "$FIXTURE/commits.json"
 	;;
+"$r/activity?ref=refs/heads/renovate/x&per_page=100") list activity ;;
 "$r/git/trees/oldtree?recursive=1") echo '{"truncated": false, "tree": [{"path": "mise.lock", "mode": "100644"},
 	{"path": "mise.toml", "mode": "100755"}, {"path": "link", "mode": "120000"}]}' ;;
 repos/jqlang/jq/releases/tags/jq-1.9.0) cat "$FIXTURE/release.json" ;;
@@ -106,7 +107,7 @@ lock jq jqlang/jq 1.8.2 jq- | tee "$fx/tree/$base/mise.lock" >"$fx/tree/$bot/mis
 lock jq jqlang/jq 1.9.0 jq- >"$fx/tree/$head/mise.lock"
 
 # GitHub's record of the release that the repair commit relocked jq to.
-jq -n --arg digest "sha256:$(sum 1.9.0)" '{assets: [{id: 1, digest: $digest,
+jq -n --arg digest "sha256:$(sum 1.9.0)" '{assets: [{id: 1, digest: $digest, updated_at: "2026-01-01T00:00:00Z",
 	browser_download_url: "https://github.com/jqlang/jq/releases/download/jq-1.9.0/x.tar.gz"}]}' >"$fx/release.json"
 
 # Builds files.json from the trees, as GitHub would.
@@ -138,6 +139,9 @@ echo '[]' | tee "$fx/status-head.json" >"$fx/comments.json"
 jq -n --arg bot "$bot" --arg head "$head" '[
 	{sha: $bot, author: {login: "renovate[bot]"}, committer: {login: "web-flow"}, commit: {verification: {verified: true}}},
 	{sha: $head, author: {login: "jeckhart"}, committer: {login: "jeckhart"}, commit: {verification: {verified: true}}}]' >"$fx/commits.json"
+
+jq -n --arg bot "$bot" --arg head "$head" '[{after: $head, actor: {login: "jeckhart"}},
+	{after: $bot, actor: {login: "renovate[bot]"}}]' >"$fx/activity.json"
 
 names=
 # t <name> <exit> <output regex> <setup> <gate args...>. <setup> runs in the case's copy
@@ -204,6 +208,9 @@ refuse no-age 'release age is missing' 'echo "[]" >status-bot.json'
 refuse forged-age 'release age is missing' "e status-bot '.[].creator.login = \"someone\"'"
 refuse forged-commit 'no commit GitHub made for' "e commits '.[0].commit.verification.verified = false'"
 refuse forged-committer 'no commit GitHub made for' "e commits '.[0].committer.login = \"someone\"'"
+refuse foreign-commit 'did not push here' "e activity '.[1].actor.login = \"someone\"'"
+t activity-page2 0 'may merge' "jq '.[1:]' activity.json >activity.page2.json; e activity '.[:1]'" merge 7 "$head"
+t api-activity 2 'could not evaluate' 'rm activity.json' merge 7 "$head"
 refuse no-bot-commit 'no commit GitHub made for' "e commits '.[0].author.login = \"someone\"'"
 t age-on-head 1 'release age is pending' "cp status-bot.json status-head.json; e status-head '.[:1] | .[0].state = \"pending\"'" merge 7 "$head"
 refuse artifacts 'could not update a lockfile' "e status-bot '.[2:]'; cp status-bot.json status-head.json"
@@ -218,6 +225,8 @@ refuse unaged 'not proposed by Renovate' "h mise.toml 's/1\.9\.0/1.9.1/'"
 # A download only the repair commit has must match GitHub's record of the release.
 refuse digest 'differs from the one GitHub publishes' "e release '.assets[0].digest = \"sha256:0\"'"
 refuse no-digest 'publishes no checksum' "e release '.assets[0].digest = null'"
+refuse new-asset 'changed in the last 14 days' "e release '.assets[0].updated_at = (now - 13 * 86400 | todate)'"
+t old-asset 0 'may merge' "e release '.assets[0].updated_at = (now - 15 * 86400 | todate)'" merge 7 "$head"
 refuse no-asset 'publishes no checksum' "e release '.assets = []'"
 refuse other-asset 'url_api for a different download' "e release '.assets[0].id = 21'"
 t api-release 2 'could not evaluate' 'rm release.json' merge 7 "$head"
@@ -296,9 +305,15 @@ v lock-percent 'unexpected line' 'swap("mise.lock"; "jqlang/jq/releases/download
 v lock-escape 'unexpected line' 'swap("mise.lock"; "jqlang/jq/releases/download"; "jqlang/jq/\\u002e\\u002e/evil/x/releases/download")'
 v lock-query 'unexpected line' 'swap("mise.lock"; "x\\.tar\\.gz"; "x.tar.gz?y=1")'
 v lock-api-dotdot 'unexpected line' 'swap("mise.lock"; "releases/assets/1"; "../../evil/x/releases/assets/1")'
-v lock-attachment 'release for its version' 'swap("mise.lock"; "releases/download/jq-1\\.9\\.0/x"; "files/123/evil-1.9.0")'
-v lock-raw 'release for its version' 'swap("mise.lock"; "releases/download/jq-1\\.9\\.0/x"; "raw/abc/1.9.0")'
-v lock-other-tag 'release for its version' 'swap("mise.lock"; "jq-1\\.9\\.0/x"; "jq-9.9.9/x-1.9.0")'
+v lock-attachment 'with a new version' 'swap("mise.lock"; "releases/download/jq-1\\.9\\.0/x"; "files/123/evil-1.9.0")'
+v lock-raw 'with a new version' 'swap("mise.lock"; "releases/download/jq-1\\.9\\.0/x"; "raw/abc/1.9.0")'
+v lock-other-tag 'with a new version' 'swap("mise.lock"; "jq-1\\.9\\.0/x"; "jq-9.9.9/x-1.9.0")'
+v lock-similar-tag 'with a new version' 'swap("mise.lock"; "jq-1\\.9\\.0/x"; "jq-1.9.0-hotfix/x")'
+v lock-longer-tag 'with a new version' 'swap("mise.lock"; "jq-1\\.9\\.0/x"; "jq-11.9.01/x")'
+v lock-sibling-asset 'with a new version' 'swap("mise.lock"; "x\\.tar\\.gz"; "debug.exe")'
+v lock-variant '' '.bot["mise.lock"] |= gsub("x\\.tar"; "musl.tar") | swap("mise.lock"; "x\\.tar"; "musl.tar")'
+v lock-new-checksum 'new checksum for the same download' '.bot["mise.lock"] = .head["mise.lock"] | swap("mise.lock"; "sha256:.{8}"; "sha256:00000000")'
+v lock-stale-platform 'name its version' '.head["mise.lock"] = (.base["mise.lock"] | sub("version = \"1\\.8\\.2"; "version = \"1.9.0")) | changed("mise.lock")'
 v lock-url-version 'name its version' 'swap("mise.lock"; "jq-1\\.9\\.0"; "jq-9.9.9")'
 v lock-no-checksum 'no checksum or url' 'swap("mise.lock"; "checksum[^\n]*\n"; "")'
 v lock-bad-checksum 'unexpected line' 'swap("mise.lock"; "sha256:"; "md5:")'

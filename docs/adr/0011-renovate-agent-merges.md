@@ -25,8 +25,8 @@ approve its own PR, and a broken branch still needs repair.
    Every version must be one Renovate itself proposed, so a later commit can't bring in
    one that skipped the release age. Lockfile entries must keep their tool, platforms,
    backend, upstream repository and provenance check, and each download must be either
-   exactly what Renovate recorded or one whose checksum matches what GitHub publishes for
-   that release. A list of forbidden files was tried first
+   exactly what Renovate recorded or the same file for the new version, unchanged for 14
+   days and with the checksum GitHub publishes. A list of forbidden files was tried first
    and let through anything nobody had thought to forbid.
 4. **Everything else is the owner's to merge**: zsh plugin revisions, which have no release
    age and run in every shell, and any update that needs other changes to the repo. Majors

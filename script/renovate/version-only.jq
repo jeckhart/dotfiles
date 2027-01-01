@@ -104,6 +104,8 @@ def release: capture("^\"https://github\\.com/(?<repo>[^/]+/[^/]+)/releases/down
 # Where a url points: the repository on GitHub, otherwise the host.
 def source: (capture("^\"https://(?<s>github\\.com/[^/]+/[^/]+)/") // capture("^\"https://(?<s>[^/]+)/")).s;
 def download: {url, url_api, checksum};
+# A url with its tool's own version taken out.
+def template($version): split($version) | join("VER");
 
 def lock_problems($path; $base; $bot; $head; $pins):
 	($base | parse) as $b | ($bot | parse) as $r | ($head | parse) as $h
@@ -116,7 +118,7 @@ def lock_problems($path; $base; $bot; $head; $pins):
 			| .key as $key | .value as $new | $b.at[$key] as $old | $r.at[$key] as $renovate
 			| ($key | split("|")) as [$tool, $platform]
 			| if $old == null then "\($key) is a new entry" | problem
-				elif $new == $old then empty
+				elif $new == $old and ($platform == "" or $h.at["\($tool)|"].version == $b.at["\($tool)|"].version) then empty
 				elif $platform == "" then
 					(if $new.backend != $old.backend then "\($tool) changes backend" | problem else empty end),
 					(if $new.unsupported_platforms != $old.unsupported_platforms then
@@ -141,10 +143,14 @@ def lock_problems($path; $base; $bot; $head; $pins):
 						elif ($new.url_api // "" | sub("[0-9]+\"$"; "")) != ($old.url_api // "" | sub("[0-9]+\"$"; "")) then
 							"\($key) changes where its API download comes from" | problem
 						elif ($new | download) == ($renovate | download) then empty
-						# Otherwise the caller checks the file against this release, so it must be
-						# the release for this version.
-						elif ($new.url | release.tag // "" | contains($version) | not) then
-							"\($key) has a url that isn't Renovate's or from the release for its version" | problem
+						elif any($old, $renovate; . != null and .url == $new.url and .checksum != $new.checksum) then
+							"\($key) has a new checksum for the same download" | problem
+						# Otherwise the caller checks the file against GitHub's record of the release,
+						# and its url may differ from main's or Renovate's only by the version.
+						elif ($new.url | release) == null
+							or (IN($new.url | template($version); ($old.url | template($was)),
+								($renovate.url // "" | template($r.at["\($tool)|"].version // "-" | bare))) | not) then
+							"\($key) has a url that isn't main's or Renovate's with a new version" | problem
 						else empty end)
 				end)
 	end;

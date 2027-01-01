@@ -61,11 +61,20 @@ compare() {
 
 # The commits from <sha> back to Renovate's last one. GitHub must have made that commit
 # itself: an author can be forged, and `verified` only vouches for the committer. Empty if
-# Renovate has none.
+# there is none. Renovate also makes such commits in other repositories, so a caller that
+# trusts what the commit proposes must check `pushed_by_bot` too.
 commits() {
 	jq -r --arg bot "$bot" '.commits | reverse
 		| map({sha, bot: (.author.login == $bot and .committer.login == "web-flow" and .commit.verification.verified)})
 		| (map(.bot) | index(true)) as $i | if $i == null then empty else .[:$i + 1][].sha end' <<<"$1"
+}
+
+# Prints whether Renovate itself pushed a commit to the PR's branch.
+pushed_by_bot() {
+	local ref
+	ref=$(pull "$1" | jq -er '.head.ref') || return 2
+	pages "repos/$repo/activity?ref=refs/heads/$ref&per_page=100" |
+		jq --arg bot "$bot" --arg sha "$2" 'any(.[]; .after == $sha and .actor.login == $bot)'
 }
 
 # The newest state Renovate itself gave a commit, or "missing".
@@ -153,7 +162,7 @@ verify() {
 		n=$((n + 1))
 		(
 			set -euo pipefail
-			api "repos/$release" | jq '[.assets[] | {(.browser_download_url): {id, digest}}] | add // {}' >"$tmp/releases/$n"
+			api "repos/$release" | jq '[.assets[] | {(.browser_download_url): {id, digest, updated_at}}] | add // {}' >"$tmp/releases/$n"
 		) &
 		pids="$pids $!"
 	done <<<"$releases"
@@ -162,18 +171,25 @@ verify() {
 		| $assets[.url] as $asset
 		| if .repo == null or $asset.digest == null then "\(.where) has a download GitHub publishes no checksum for"
 			elif $asset.digest != .checksum then "\(.where) has a checksum that differs from the one GitHub publishes"
+			elif ($asset.updated_at | fromdateiso8601) > now - 14 * 86400 then
+				"\(.where) has a download that changed in the last 14 days"
 			elif .url_api != null and (.url_api | endswith("/assets/\($asset.id)") | not) then
 				"\(.where) has a url_api for a different download"
 			else empty end'
 }
 
 shape_reasons() {
-	local sha=$2 diff list base renovate paths path out wanted
+	local sha=$2 diff list base renovate pushed paths path out wanted
 	diff=$(compare "$sha") || return 2
 	list=$(commits "$diff") || return 2
 	renovate=${list##*$'\n'}
 	[ -n "$renovate" ] || {
 		echo "has no commit GitHub made for $bot"
+		return
+	}
+	pushed=$(pushed_by_bot "$1" "$renovate") || return 2
+	[ "$pushed" = true ] || {
+		echo "has a commit by $bot that $bot did not push here"
 		return
 	}
 	base=$(jq -er '.merge_base_commit.sha' <<<"$diff") || return 2
@@ -250,10 +266,10 @@ verdict() {
 # The repo is public. Catches the private details an agent is likeliest to paste.
 public() {
 	local file=$1
-	if grep -qiF -e "$HOME" -e "$(hostname -s)" "$file" ||
-		grep -qiE '/(users|home)/[a-z]|/private/|/var/folders/|~/(projects|orca)|op://|\.ts\.net|fd7a:115c|[a-z0-9._%+-]+@[a-z][a-z0-9-]*(\.[a-z0-9-]+)*\.[a-z]{2,}' "$file" ||
-		grep -qE '(^|[^0-9.])(10\.[0-9]+|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.[0-9]+\.[0-9]+' "$file" ||
-		grep -qE 'gh[opsur]_[A-Za-z0-9]{16}|github_pat_|(^|[^A-Za-z])sk-[A-Za-z0-9_-]{16}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{16}|PRIVATE KEY' "$file"; then
+	if grep -aqiF -e "$HOME" -e "$(hostname -s)" "$file" ||
+		grep -aqiE '/(users|home)/[a-z]|/private/|/var/folders/|~/(projects|orca)|op://|\.ts\.net|fd7a:115c|[a-z0-9._%+-]+@[a-z][a-z0-9-]*(\.[a-z0-9-]+)*\.[a-z]{2,}' "$file" ||
+		grep -aqE '(^|[^0-9.])(10\.[0-9]+|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.[0-9]+\.[0-9]+' "$file" ||
+		grep -aqE 'gh[opsur]_[A-Za-z0-9]{16}|github_pat_|(^|[^A-Za-z])sk-[A-Za-z0-9_-]{16}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{16}|PRIVATE KEY' "$file"; then
 		die "$2 contains a local path, hostname, address, email, vault reference or token"
 	fi
 }
@@ -298,7 +314,7 @@ push() {
 			*) die "$path is not a regular file" ;;
 			esac
 			# Only the lines this adds: the rest is public already.
-			grep -vxF -f "$tmp/old" "$dir/$path" >"$tmp/added" || true
+			grep -avxF -f "$tmp/old" "$dir/$path" >"$tmp/added" || true
 			public "$tmp/added" "$path"
 			jq -Rs --arg path "$path" --arg mode "${mode/new/100644}" \
 				'{path: $path, mode: $mode, type: "blob", content: .}' "$dir/$path"
