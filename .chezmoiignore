@@ -27,7 +27,7 @@ renovate.json
 !.config/tmux/plugins/tpm
 
 # WSL2-only: X11 DISPLAY, op.exe alias, SSH agent bridge, Windows opener, Windows
-# PATH filter + winbin shims — not relevant on macOS
+# PATH filter + winbin shims, systemd preflight script — not relevant on macOS
 {{ if not .isWSL2 -}}
 .config/zsh/configs/wsl2.zsh
 .config/environment.d
@@ -35,6 +35,7 @@ renovate.json
 .config/zsh/wsl-path.zsh
 .bin/winbin-refresh
 .bin/wsl-open
+wsl2-systemd-preflight.sh
 {{- end }}
 
 # Repo docs (radicle runbook etc.) — not deployed to ~
