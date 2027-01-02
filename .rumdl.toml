@@ -6,3 +6,6 @@
 # MD013 (line length): docs/adr/** and docs/radicle.md use long prose lines and wide
 # tables by design.
 disable = ["MD013"]
+# hk runs chezmoi-templates alongside rumdl, and chezmoi fails if a cache file vanishes while
+# it walks the repo.
+cache = false
