@@ -22,6 +22,9 @@ zizmor = "1.33.1"     # GitHub Actions security lint
 pinact = "5.0.2"      # verifies Actions are pinned to full SHAs
 
 [settings]
+# Renovate's 14 days (ADR-0012), for what Renovate doesn't decide: "latest" and "lts", and
+# npm and PyPI dependencies. Exact pins and versions in mise.lock are not filtered.
+minimum_release_age = "14d"
 lockfile = true
 
 [env]

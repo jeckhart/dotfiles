@@ -177,6 +177,18 @@ always-on via LaunchAgent (macOS) / systemd user unit (WSL2). New machines enrol
 Currently **disabled** repo-wide: `radicle = false` in `.chezmoidata.toml` skips every
 radicle target and stops the node supervisor; flip it back to `true` to re-enable.
 
+### Renovate Agent
+
+Renovate opens PRs monthly (`renovate.json`, ADR-0009). An Orca automation runs an agent
+that reviews, repairs and merges them by following `docs/renovate-agent.md`. It merges only
+through `script/renovate/pr-gate.sh`, which checks everything the admin bypass would skip
+and refuses anything but version changes (ADR-0011). When Renovate starts managing a new
+kind of file or line, add it to `script/renovate/version-only.jq`. Zsh plugin revisions are
+always the owner's to merge. Label a PR `hold` to keep the agent away from it.
+
+Releases wait 14 days, in Renovate and in mise (ADR-0012). To take an urgent tool fix
+sooner, run `mise upgrade --minimum-release-age 0s <tool>`.
+
 ### Embedded Rust / ESP32 Development
 
 `dot_bin/executable_monitor-serial.sh` connects to USB serial devices (auto-reconnects)

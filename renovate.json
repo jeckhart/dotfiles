@@ -13,13 +13,12 @@
   "prConcurrentLimit": 0,
   "branchConcurrentLimit": 0,
   "minimumReleaseAge": "14 days",
+  "minimumReleaseAgeBehaviour": "timestamp-required",
+  "internalChecksFilter": "strict",
   "automerge": false,
-  "lockFileMaintenance": {
-    "enabled": true,
-    "schedule": [
-      "* * 1 * *"
-    ]
-  },
+  "gitIgnoredAuthors": [
+    "41898282+github-actions[bot]@users.noreply.github.com"
+  ],
   "customManagers": [
     {
       "customType": "regex",
@@ -84,10 +83,11 @@
       "groupName": "all non-major"
     },
     {
-      "description": "git-refs has no release timestamps, so the release-age gate would hold sheldon revs forever.",
+      "description": "Sheldon revs get their own PR, which only the owner merges (ADR-0011). git-refs has no release timestamps, so the release-age gate would hold them forever.",
       "matchDatasources": [
         "git-refs"
       ],
+      "groupName": "zsh plugins",
       "minimumReleaseAge": null
     },
     {
@@ -97,6 +97,27 @@
         "jdx/hk"
       ],
       "groupName": "hk"
+    },
+    {
+      "description": "codex tags releases rust-vX.Y.Z, which the mise manager doesn't parse; without this it is never updated.",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchDepNames": [
+        "codex"
+      ],
+      "extractVersion": "^rust-v(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "description": "A new SHA for an unchanged action version means its tag was moved. The release age can't catch that, so it waits for approval (ADR-0012).",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "moved action tags",
+      "dependencyDashboardApproval": true
     }
   ],
   "timezone": "America/New_York",

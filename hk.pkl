@@ -239,6 +239,13 @@ local fastSteps: Mapping<String, Step> = new {
     check = "\(lintDir)/hook-wiring-test.sh"
   }
 
+  // pr-gate.sh merges Renovate PRs with the admin bypass (docs/adr/0011), so its refusals
+  // are tested against a fake `gh`.
+  ["renovate-pr-gate"] {
+    glob = List("script/renovate/*", "\(lintDir)/renovate-pr-gate-test.sh")
+    check = "\(lintDir)/renovate-pr-gate-test.sh"
+  }
+
   // Every alias in dot_config/git/config that expands to a command one of
   // agent-git-guard's tiers blocks must also appear in the guard's own AGG_ALIAS map
   // (dot_bin/executable_agent-git-guard.zsh), or that alias is a silent bypass — `git pf`
