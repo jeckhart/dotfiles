@@ -4,7 +4,7 @@
 # Exact pins: Renovate bumps them monthly (renovate.json, .github/workflows/renovate.yml).
 
 [tools]
-hk = "2.17.0"         # git-hook manager (jdx) — config in hk.pkl
+hk = "2.18.0"         # git-hook manager (jdx) — config in hk.pkl
 chezmoi = "2.75.0"    # the chezmoi-templates gate renders every *.tmpl via execute-template
 shellcheck = "0.12.0" # shell lint
 shfmt = "3.15.0"      # shell format
